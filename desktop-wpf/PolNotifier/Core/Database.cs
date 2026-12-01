@@ -150,6 +150,8 @@ public sealed class Database
                 id_matter INTEGER,
                 lawsuit_number TEXT,
                 title TEXT,
+                subject TEXT,
+                observation TEXT,
                 client_primary TEXT,
                 court TEXT,
                 last_status TEXT,
@@ -165,6 +167,10 @@ public sealed class Database
             );
             """);
         try { Exec("ALTER TABLE watched_processes ADD COLUMN updated_at_ms INTEGER DEFAULT 0"); }
+        catch (SqliteException) { }
+        try { Exec("ALTER TABLE watched_processes ADD COLUMN subject TEXT DEFAULT ''"); }
+        catch (SqliteException) { }
+        try { Exec("ALTER TABLE watched_processes ADD COLUMN observation TEXT DEFAULT ''"); }
         catch (SqliteException) { }
     }
 
@@ -235,6 +241,8 @@ public sealed class Database
             IdMatter = r["id_matter"] is long m ? m : null,
             LawsuitNumber = r["lawsuit_number"] as string ?? "",
             Title = r["title"] as string ?? "",
+            Subject = r["subject"] as string ?? "",
+            Observation = r["observation"] as string ?? "",
             ClientPrimary = r["client_primary"] as string ?? "",
             Court = r["court"] as string ?? "",
             LastStatus = r["last_status"] as string ?? "",
@@ -249,14 +257,15 @@ public sealed class Database
         if (p.UpdatedAtMs == 0) p.UpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Exec("DELETE FROM watched_deleted WHERE id = $id", ("$id", p.Id));
         Exec("""
-        INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary, updated_at_ms)
-        VALUES ($id, $im, $ln, $ti, $cp, $co, $ls, $bd, $lc, $le, $um)
+        INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, subject, observation, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary, updated_at_ms)
+        VALUES ($id, $im, $ln, $ti, $su, $ob, $cp, $co, $ls, $bd, $lc, $le, $um)
         ON CONFLICT(id) DO UPDATE SET
             id_matter = excluded.id_matter, lawsuit_number = excluded.lawsuit_number, title = excluded.title,
+            subject = excluded.subject, observation = excluded.observation,
             client_primary = excluded.client_primary, court = excluded.court, last_status = excluded.last_status,
             baseline_done = excluded.baseline_done, last_checked_at = excluded.last_checked_at,
             last_event_summary = excluded.last_event_summary, updated_at_ms = excluded.updated_at_ms
-        """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title),
+        """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title), ("$su", p.Subject), ("$ob", p.Observation),
              ("$cp", p.ClientPrimary), ("$co", p.Court), ("$ls", p.LastStatus),
              ("$bd", p.BaselineDone ? 1 : 0), ("$lc", p.LastCheckedAt), ("$le", p.LastEventSummary), ("$um", p.UpdatedAtMs));
     }
@@ -296,9 +305,9 @@ public sealed class Database
             }
             if (p.UpdatedAtMs == 0) p.UpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Run("""
-                INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary, updated_at_ms)
-                VALUES ($id, $im, $ln, $ti, $cp, $co, $ls, $bd, $lc, $le, $um)
-                """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title),
+                INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, subject, observation, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary, updated_at_ms)
+                VALUES ($id, $im, $ln, $ti, $su, $ob, $cp, $co, $ls, $bd, $lc, $le, $um)
+                """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title), ("$su", p.Subject), ("$ob", p.Observation),
                      ("$cp", p.ClientPrimary), ("$co", p.Court), ("$ls", p.LastStatus),
                      ("$bd", p.BaselineDone ? 1 : 0), ("$lc", p.LastCheckedAt), ("$le", p.LastEventSummary), ("$um", p.UpdatedAtMs));
         }

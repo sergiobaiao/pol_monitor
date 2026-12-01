@@ -12,6 +12,8 @@ public sealed class WatchedProcess
     public long? IdMatter { get; set; }
     public string LawsuitNumber { get; set; } = "";
     public string Title { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string Observation { get; set; } = "";
     public string ClientPrimary { get; set; } = "";
     public string Court { get; set; } = "";
     public string LastStatus { get; set; } = "";
@@ -56,7 +58,8 @@ public static class SpecialMonitor
         var num = Str(m["lawsuitNumber"]);
         if (string.IsNullOrEmpty(num)) num = Str(m["lawsuitLegacyNumber"]);
         var title = Str(m["title"]);
-        if (string.IsNullOrEmpty(title)) title = Str(m["subject"]);
+        var subject = Str(m["subject"]);
+        if (string.IsNullOrEmpty(title)) title = subject;
         if (string.IsNullOrEmpty(title)) title = "Processo sem título";
         return new WatchedProcess
         {
@@ -64,6 +67,7 @@ public static class SpecialMonitor
             IdMatter = idMatter,
             LawsuitNumber = num.Trim(),
             Title = title.Trim(),
+            Subject = subject.Trim(),
             ClientPrimary = NameOrStr(m["clientPrimary"]).Trim(),
             Court = NameOrStr(m["court"]).Trim(),
             LastStatus = NameOrStr(m["matterStatus"]).Trim(),
@@ -232,6 +236,8 @@ public static class SpecialMonitor
                     id_matter = p.IdMatter,
                     lawsuit_number = p.LawsuitNumber,
                     title = p.Title,
+                    subject = p.Subject,
+                    observation = p.Observation,
                     client_primary = p.ClientPrimary,
                     court = p.Court,
                     last_status = p.LastStatus,
@@ -258,6 +264,8 @@ public static class SpecialMonitor
                 IdMatter = LongVal(o["id_matter"]),
                 LawsuitNumber = Str(o["lawsuit_number"]),
                 Title = Str(o["title"]),
+                Subject = Str(o["subject"]),
+                Observation = Str(o["observation"]),
                 ClientPrimary = Str(o["client_primary"]),
                 Court = Str(o["court"]),
                 LastStatus = Str(o["last_status"]),

@@ -26,6 +26,8 @@ public partial class LinkProcessWindow : Window
         _wp = wp;
         TxtCnj.Text = wp.LawsuitNumber;
         TxtTitle.Text = wp.Title;
+        TxtSubject.Text = wp.Subject;
+        TxtObservation.Text = wp.Observation;
         if (wp.IdMatter != null)
         {
             PanelMatterType.Visibility = Visibility.Collapsed;
@@ -114,6 +116,8 @@ public partial class LinkProcessWindow : Window
     {
         var cnj = TxtCnj.Text.Trim();
         var title = TxtTitle.Text.Trim();
+        var subject = TxtSubject.Text.Trim();
+        var obs = TxtObservation.Text.Trim();
         if (string.IsNullOrEmpty(cnj) && string.IsNullOrEmpty(title))
         {
             Alert.Show(this, "Atenção", "Informe o número CNJ ou um título.", isError: true);
@@ -142,8 +146,9 @@ public partial class LinkProcessWindow : Window
                         Alert.Show(this, "Atenção", "Selecione o tipo e a situação do processo.", isError: true);
                         return;
                     }
-                    var subject = string.IsNullOrEmpty(title) ? cnj : title;
-                    var (ok, idMatter, err) = await _pol.CreateMatter(cnj, subject, subject, mType.Id, mStatus.Id,
+                    var subj = !string.IsNullOrEmpty(subject) ? subject : (!string.IsNullOrEmpty(title) ? title : cnj);
+                    var ttl = string.IsNullOrEmpty(title) ? subj : title;
+                    var (ok, idMatter, err) = await _pol.CreateMatter(cnj, subj, ttl, mType.Id, mStatus.Id,
                         _selectedContact.Id, _selectedContact.Name, party.Id, party.Name);
                     if (!ok)
                     {
@@ -174,6 +179,8 @@ public partial class LinkProcessWindow : Window
 
         _wp.LawsuitNumber = cnj;
         _wp.Title = string.IsNullOrEmpty(title) ? cnj : title;
+        _wp.Subject = subject;
+        _wp.Observation = obs;
         if (string.IsNullOrEmpty(_wp.Id))
         {
             var norm = SpecialMonitor.DigitsOnly(cnj);

@@ -10,8 +10,14 @@
         <TextBlock Text="Número CNJ:" Style="{StaticResource FieldLabel}"/>
         <TextBox x:Name="TxtCnj" Margin="0,2,0,8"/>
 
-        <TextBlock Text="Título / Assunto / Observação:" Style="{StaticResource FieldLabel}"/>
-        <TextBox x:Name="TxtTitle" Margin="0,2,0,12"/>
+        <TextBlock Text="Título:" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="TxtTitle" Margin="0,2,0,8"/>
+
+        <TextBlock Text="Assunto:" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="TxtSubject" Margin="0,2,0,8"/>
+
+        <TextBlock Text="Observação:" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="TxtObservation" Margin="0,2,0,12"/>
 
         <Border Background="{StaticResource Bg1}" BorderBrush="#27272a" BorderThickness="1" CornerRadius="8" Padding="12">
             <StackPanel>

@@ -168,20 +168,32 @@
                                     <StackPanel>
                                         <TextBlock Text="Ou cadastrar manualmente:" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Fg}" Margin="0,0,0,6"/>
                                         <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="240"/>
+                                                <ColumnDefinition Width="220"/>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Margin="0,0,8,0">
+                                            <StackPanel Margin="0,0,8,6">
                                                 <TextBlock Text="Número CNJ:" Style="{StaticResource FieldLabel}"/>
                                                 <TextBox x:Name="TxtManualCnj" ToolTip="Ex: 0001234-56.2024.8.00.0001"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                                                <TextBlock Text="Título / Partes / Observação:" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox x:Name="TxtManualTitle" ToolTip="Ex: Fulano x Beltrano — Ação de Cobrança"/>
+                                            <StackPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,6">
+                                                <TextBlock Text="Título:" Style="{StaticResource FieldLabel}"/>
+                                                <TextBox x:Name="TxtManualTitle" ToolTip="Ex: Fulano x Beltrano"/>
                                             </StackPanel>
-                                            <Button Grid.Column="2" Content="+ Adicionar" Style="{StaticResource FlatButton}" Background="#15803d" VerticalAlignment="Bottom" Click="OnAddManualProcess"/>
+                                            <StackPanel Grid.Row="1" Margin="0,0,8,0">
+                                                <TextBlock Text="Assunto:" Style="{StaticResource FieldLabel}"/>
+                                                <TextBox x:Name="TxtManualSubject" ToolTip="Ex: Ação de Cobrança"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0">
+                                                <TextBlock Text="Observação:" Style="{StaticResource FieldLabel}"/>
+                                                <TextBox x:Name="TxtManualObs" ToolTip="Anotações extras (opcional)"/>
+                                            </StackPanel>
+                                            <Button Grid.Row="1" Grid.Column="2" Content="+ Adicionar" Style="{StaticResource FlatButton}" Background="#15803d" VerticalAlignment="Bottom" Click="OnAddManualProcess"/>
                                         </Grid>
                                     </StackPanel>
                                 </Border>

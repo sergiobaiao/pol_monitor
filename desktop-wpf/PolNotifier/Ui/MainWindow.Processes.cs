@@ -54,9 +54,11 @@ public partial class MainWindow
                 Text = p.DisplayLabel, FontSize = 13, FontWeight = FontWeights.SemiBold,
                 Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap
             });
-            var meta = string.Join(" • ", new[] { p.ClientPrimary, p.Court, p.LastStatus }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            var meta = string.Join(" • ", new[] { p.Subject, p.ClientPrimary, p.Court, p.LastStatus }.Where(s => !string.IsNullOrWhiteSpace(s)));
             if (!string.IsNullOrEmpty(meta))
                 info.Children.Add(new TextBlock { Text = meta, FontSize = 11, Foreground = Theme.Brush("#a1a1aa"), Margin = new Thickness(0, 2, 0, 0) });
+            if (!string.IsNullOrWhiteSpace(p.Observation))
+                info.Children.Add(new TextBlock { Text = $"Obs: {p.Observation}", FontSize = 11, Foreground = Theme.Brush("#93c5fd"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
             var checkInfo = string.IsNullOrWhiteSpace(p.LastCheckedAt)
                 ? "Aguardando primeira verificação (capturará estado inicial sem alertar)"
                 : $"Última verificação: {p.LastCheckedAt}" + (string.IsNullOrWhiteSpace(p.LastEventSummary) ? "" : $" • {p.LastEventSummary}");
@@ -174,13 +176,23 @@ public partial class MainWindow
     {
         var cnj = TxtManualCnj.Text.Trim();
         var title = TxtManualTitle.Text.Trim();
-        var draft = new WatchedProcess { LawsuitNumber = cnj, Title = string.IsNullOrEmpty(title) ? cnj : title };
+        var subject = TxtManualSubject.Text.Trim();
+        var obs = TxtManualObs.Text.Trim();
+        var draft = new WatchedProcess
+        {
+            LawsuitNumber = cnj,
+            Title = string.IsNullOrEmpty(title) ? cnj : title,
+            Subject = subject,
+            Observation = obs,
+        };
         var dlg = new LinkProcessWindow(_pol, draft) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
         await _scheduler.AddAndSyncSpecial(dlg.Result);
         TxtManualCnj.Text = "";
         TxtManualTitle.Text = "";
+        TxtManualSubject.Text = "";
+        TxtManualObs.Text = "";
         RefreshProcesses();
     }
 

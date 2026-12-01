@@ -999,9 +999,17 @@ INDEX_HTML = """<!DOCTYPE html>
                 <label class="text-[11px] text-zinc-400 block mb-1">Número CNJ:</label>
                 <input type="text" id="proc-manual-cnj" placeholder="Ex: 0001234-56.2024.8.00.0001" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
               </div>
-              <div class="md:col-span-6">
-                <label class="text-[11px] text-zinc-400 block mb-1">Título / Partes / Observação:</label>
+              <div class="md:col-span-8">
+                <label class="text-[11px] text-zinc-400 block mb-1">Título:</label>
                 <input type="text" id="proc-manual-title" placeholder="Ex: Fulano x Beltrano" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
+              </div>
+              <div class="md:col-span-5">
+                <label class="text-[11px] text-zinc-400 block mb-1">Assunto:</label>
+                <input type="text" id="proc-manual-subject" placeholder="Ex: Ação de Cobrança" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
+              </div>
+              <div class="md:col-span-5">
+                <label class="text-[11px] text-zinc-400 block mb-1">Observação:</label>
+                <input type="text" id="proc-manual-obs" placeholder="Anotações extras (opcional)" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
               </div>
               <button onclick="addManualProcess()" class="md:col-span-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs px-3 py-2 rounded font-semibold">+ Adicionar</button>
             </div>
@@ -1224,8 +1232,16 @@ INDEX_HTML = """<!DOCTYPE html>
         <input type="text" id="lp-cnj" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
       </div>
       <div>
-        <label class="text-[11px] text-zinc-400 block mb-1">Título / Assunto / Observação:</label>
+        <label class="text-[11px] text-zinc-400 block mb-1">Título:</label>
         <input type="text" id="lp-title" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
+      </div>
+      <div>
+        <label class="text-[11px] text-zinc-400 block mb-1">Assunto:</label>
+        <input type="text" id="lp-subject" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
+      </div>
+      <div>
+        <label class="text-[11px] text-zinc-400 block mb-1">Observação:</label>
+        <input type="text" id="lp-obs" class="w-full bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
       </div>
       <div class="bg-zinc-950/60 border border-zinc-800 rounded-lg p-3 space-y-2">
         <div class="text-xs font-semibold text-zinc-200">👤 Vincular ao cadastro do cliente / parte no POL ADV (opcional)</div>
@@ -1884,12 +1900,18 @@ INDEX_HTML = """<!DOCTYPE html>
         titleEl.className = 'text-sm font-semibold text-zinc-100 truncate';
         titleEl.textContent = [p.lawsuit_number, p.title].filter(Boolean).join(' — ') || p.id;
         info.appendChild(titleEl);
-        const meta = [p.client_primary, p.court, p.last_status].filter(Boolean).join(' • ');
+        const meta = [p.subject, p.client_primary, p.court, p.last_status].filter(Boolean).join(' • ');
         if (meta) {
           const metaEl = document.createElement('div');
           metaEl.className = 'text-xs text-zinc-400 mt-0.5 truncate';
           metaEl.textContent = meta;
           info.appendChild(metaEl);
+        }
+        if (p.observation) {
+          const obsEl = document.createElement('div');
+          obsEl.className = 'text-xs text-blue-300 mt-0.5';
+          obsEl.textContent = 'Obs: ' + p.observation;
+          info.appendChild(obsEl);
         }
         const checkEl = document.createElement('div');
         checkEl.className = 'text-[11px] text-zinc-500 mt-0.5';
@@ -1960,6 +1982,8 @@ INDEX_HTML = """<!DOCTYPE html>
       lpContact = null;
       document.getElementById('lp-cnj').value = draft.lawsuit_number || '';
       document.getElementById('lp-title').value = draft.title || '';
+      document.getElementById('lp-subject').value = draft.subject || '';
+      document.getElementById('lp-obs').value = draft.observation || '';
       document.getElementById('lp-contact-q').value = '';
       document.getElementById('lp-contact-list').innerHTML = '';
       clearContact();
@@ -2038,8 +2062,10 @@ INDEX_HTML = """<!DOCTYPE html>
     async function saveLinkedProcess() {
       const cnj = document.getElementById('lp-cnj').value.trim();
       const title = document.getElementById('lp-title').value.trim();
+      const subject = document.getElementById('lp-subject').value.trim();
+      const observation = document.getElementById('lp-obs').value.trim();
       if (!cnj && !title) return alert('Informe o número CNJ ou um título.');
-      const payload = { ...lpDraft, lawsuit_number: cnj, title: title || cnj };
+      const payload = { ...lpDraft, lawsuit_number: cnj, title: title || cnj, subject, observation };
       if (lpContact) {
         const pSel = document.getElementById('lp-party-type');
         const tSel = document.getElementById('lp-matter-type');
@@ -2074,6 +2100,8 @@ INDEX_HTML = """<!DOCTYPE html>
         closeLinkModal();
         document.getElementById('proc-manual-cnj').value = '';
         document.getElementById('proc-manual-title').value = '';
+        document.getElementById('proc-manual-subject').value = '';
+        document.getElementById('proc-manual-obs').value = '';
         await fetch('/api/watched-processes/check', { method: 'POST' });
         loadProcesses();
       } catch (e) {
@@ -2084,7 +2112,9 @@ INDEX_HTML = """<!DOCTYPE html>
     function addManualProcess() {
       const cnj = document.getElementById('proc-manual-cnj').value.trim();
       const title = document.getElementById('proc-manual-title').value.trim();
-      openLinkModal({ lawsuit_number: cnj, title: title || cnj }, null);
+      const subject = document.getElementById('proc-manual-subject').value.trim();
+      const observation = document.getElementById('proc-manual-obs').value.trim();
+      openLinkModal({ lawsuit_number: cnj, title: title || cnj, subject, observation }, null);
     }
 
     async function removeWatchedProcess(id) {
@@ -2266,6 +2296,8 @@ def merge_watched_processes(user: Dict[str, Any], incoming_procs: List[Dict[str,
                 "id_matter": p.get("id_matter"),
                 "lawsuit_number": str(p.get("lawsuit_number") or "").strip(),
                 "title": str(p.get("title") or "").strip(),
+                "subject": str(p.get("subject") or "").strip(),
+                "observation": str(p.get("observation") or "").strip(),
                 "client_primary": str(p.get("client_primary") or "").strip(),
                 "court": str(p.get("court") or "").strip(),
                 "last_status": str(p.get("last_status") or "").strip(),
@@ -2534,6 +2566,8 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
                 return json_response(400, {"error": str(e)})
             cnj = (req.get("lawsuit_number") or "").strip()
             title = (req.get("title") or cnj or "Processo sem título").strip()
+            subject = (req.get("subject") or "").strip()
+            observation = (req.get("observation") or "").strip()
             raw_im = req.get("id_matter")
             try:
                 id_matter = int(raw_im) if raw_im is not None and raw_im != "" else None
@@ -2559,7 +2593,7 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
                     if id_mtype <= 0 or id_mstatus <= 0:
                         return json_response(400, {"error": "Selecione o tipo e a situação do processo."})
                     payload = {
-                        "lawsuitNumber": cnj, "subject": title, "title": title,
+                        "lawsuitNumber": cnj, "subject": subject or title, "title": title,
                         "idMatterType": id_mtype, "idMatterStatus": id_mstatus,
                         "isMonitoring": True,
                         "clients": [{
@@ -2592,6 +2626,8 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
                 "id_matter": id_matter,
                 "lawsuit_number": cnj,
                 "title": title,
+                "subject": subject,
+                "observation": observation,
                 "client_primary": client_primary,
                 "court": (req.get("court") or "").strip(),
                 "last_status": last_status,
@@ -2836,7 +2872,8 @@ def user_watched() -> List[Dict[str, Any]]:
 def matter_to_watched(m: Dict[str, Any]) -> Dict[str, Any]:
     id_matter = m.get("id")
     num = (m.get("lawsuitNumber") or m.get("lawsuitLegacyNumber") or "").strip()
-    title = (m.get("title") or m.get("subject") or "Processo sem título").strip()
+    subj = (m.get("subject") or "").strip()
+    title = (m.get("title") or subj or "Processo sem título").strip()
     cp = m.get("clientPrimary")
     client = (cp.get("name") if isinstance(cp, dict) else cp) or ""
     ct = m.get("court")
@@ -2849,6 +2886,8 @@ def matter_to_watched(m: Dict[str, Any]) -> Dict[str, Any]:
         "id_matter": id_matter,
         "lawsuit_number": num,
         "title": title,
+        "subject": subj,
+        "observation": "",
         "client_primary": str(client).strip(),
         "court": str(court).strip(),
         "last_status": str(status).strip(),
