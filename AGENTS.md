@@ -59,6 +59,7 @@ Projeto `desktop-wpf/PolNotifier` (net10.0-windows, WPF + WinForms só pelo `Not
 | `Core/Formatter.cs` | Classificação no horário local, e-mail HTML, texto Telegram/OpenWA, gradiente de urgência (`UrgencyColor`, `UrgencyEmoji`) |
 | `Core/Notifiers.cs`, `Core/Scheduler.cs` | Envio (MailKit/Telegram/OpenWA), ciclo, deduplicação diária por canal, `SendLastReport` |
 | `Core/SpecialMonitor.cs` | Acompanhamento especial de processos (movimentações, intimações, tarefas/agenda, mudança de status) |
+| `Core/AutoUpdater.cs` | Verifica GitHub Releases (`latest`) ao iniciar e a cada 1 hora; baixa `PolNotifier.exe`, substitui e reinicia |
 | `Core/Board.cs` | Modelo do Kanban e do calendário mensal |
 | `Ui/FenceWindow.*` | Widget de Área de Trabalho (regras na seção 3b/6) |
 | `Ui/SpecialToastWindow.*` | Toast WPF persistente (só fecha ao clicar em Dispensar) para acompanhamento especial |

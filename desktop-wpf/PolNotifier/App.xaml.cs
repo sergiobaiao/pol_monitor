@@ -13,6 +13,9 @@ public partial class App : Application
     Mutex? _mutex;
     Database _appDb = null!;
     Session? _session;
+    AutoUpdater? _updater;
+    volatile bool _shuttingDown;
+    bool _loggingOut;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -32,6 +35,8 @@ public partial class App : Application
         Theme.Apply(Resources);
         // Banco global: só guarda qual e-mail foi lembrado; o resto é por usuário
         _appDb = new Database(Database.GlobalPath);
+        _updater = new AutoUpdater(() => _session?.Db ?? _appDb, () => Dispatcher.BeginInvoke(Quit));
+        _updater.Start();
         await Login(auto: true);
     }
 
@@ -54,33 +59,51 @@ public partial class App : Application
                 return;
             }
             catch (LoginException ex) { error = ex.Message; }
+            catch (Exception ex)
+            {
+                _appDb.Log("ERROR", $"Falha fatal ao iniciar sessão: {ex}");
+                Alert.Show(null, "Erro", $"Falha ao iniciar o aplicativo: {ex.Message}", isError: true);
+                Shutdown();
+                return;
+            }
         }
+        if (_shuttingDown) return;
         var win = new LoginWindow(_appDb, error);
         win.ShowDialog();
+        if (_shuttingDown) return;
         if (win.Result is { } r) await StartSession(r);
         else Shutdown();
     }
 
     async Task StartSession(LoginResult r)
     {
+        if (_shuttingDown) return;
         var claims = PolClient.JwtClaims(r.Tokens.AccessToken);
         var db = Database.OpenUser((string)claims["sub"]!, r.Email);
         var config = new Config(db);
         var pol = new PolClient(config);
         await pol.StartSession(r.Tokens, r.Email, r.Password);
+        if (_shuttingDown) return;
         var name = (string?)claims["name"] is { Length: > 0 } n ? n : r.Email.Split('@')[0];
         _session = new Session(this, db, config, pol, name);
     }
 
     async void Logout()
     {
-        _session?.Dispose();
-        _session = null;
-        await Login(auto: false);
+        if (_loggingOut || _shuttingDown) return;
+        _loggingOut = true;
+        try
+        {
+            _session?.Dispose();
+            _session = null;
+            await Login(auto: false);
+        }
+        finally { _loggingOut = false; }
     }
 
     void Quit()
     {
+        _shuttingDown = true;
         _session?.Dispose();
         _session = null;
         Shutdown();
@@ -88,6 +111,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _shuttingDown = true;
+        _updater?.Dispose();
         _session?.Dispose();
         _mutex?.Dispose();
         base.OnExit(e);

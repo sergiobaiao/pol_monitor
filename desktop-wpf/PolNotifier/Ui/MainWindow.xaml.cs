@@ -41,7 +41,7 @@ public partial class MainWindow : Window
         var br = CultureInfo.GetCultureInfo("pt-BR");
         var date = DateTime.Now.ToString("dddd, dd 'de' MMMM", br);
         LblSubtitle.Text = $"{char.ToUpper(date[0])}{date[1..]} • Monitoramento Contínuo";
-        LblUser.Text = $"{config.PolEmail}\nEscritório: #{config.PolOfficeId}\nv2.0.0 (.NET WPF)";
+        LblUser.Text = $"{config.PolEmail}\nEscritório: #{config.PolOfficeId}\nv{AutoUpdater.CurrentVersionString} (.NET WPF)";
         LblConnected.Text = $"Conectado como {config.PolEmail}";
         LblAccent.Text = $"Cor do Windows: {Theme.AccentHex}";
 
