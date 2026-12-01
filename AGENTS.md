@@ -58,9 +58,11 @@ Projeto `desktop-wpf/PolNotifier` (net10.0-windows, WPF + WinForms só pelo `Not
 | `Core/PolClient.cs` | Keycloak, refresh, relogin, busca paginada |
 | `Core/Formatter.cs` | Classificação no horário local, e-mail HTML, texto Telegram/OpenWA, gradiente de urgência (`UrgencyColor`, `UrgencyEmoji`) |
 | `Core/Notifiers.cs`, `Core/Scheduler.cs` | Envio (MailKit/Telegram/OpenWA), ciclo, deduplicação diária por canal, `SendLastReport` |
+| `Core/SpecialMonitor.cs` | Acompanhamento especial de processos (movimentações, intimações, tarefas/agenda, mudança de status) |
 | `Core/Board.cs` | Modelo do Kanban e do calendário mensal |
 | `Ui/FenceWindow.*` | Widget de Área de Trabalho (regras na seção 3b/6) |
-| `Ui/MainWindow.*`, `Ui/LoginWindow.*`, `Ui/Alert.cs`, `Ui/Theme.cs` | Painel, login, modal informativo, cor de destaque do Windows |
+| `Ui/SpecialToastWindow.*` | Toast WPF persistente (só fecha ao clicar em Dispensar) para acompanhamento especial |
+| `Ui/MainWindow.*`, `Ui/LoginWindow.*`, `Ui/Alert.cs`, `Ui/Theme.cs` | Painel (inclui `MainWindow.Processes.cs`), login, modal informativo, cor de destaque do Windows |
 | `installer/PolNotifier.nsi` | Instalador NSIS por usuário |
 
 Comportamentos que não são óbvios:

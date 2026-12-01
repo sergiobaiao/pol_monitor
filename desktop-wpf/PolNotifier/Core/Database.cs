@@ -77,6 +77,9 @@ public sealed class Database
     {
         var c = new SqliteConnection(_connStr);
         c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;";
+        cmd.ExecuteNonQuery();
         return c;
     }
 
@@ -142,6 +145,19 @@ public sealed class Database
                 message TEXT,
                 timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS watched_processes (
+                id TEXT PRIMARY KEY,
+                id_matter INTEGER,
+                lawsuit_number TEXT,
+                title TEXT,
+                client_primary TEXT,
+                court TEXT,
+                last_status TEXT,
+                baseline_done INTEGER DEFAULT 0,
+                last_checked_at TEXT,
+                last_event_summary TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
             """);
     }
 
@@ -203,4 +219,37 @@ public sealed class Database
         Query("SELECT * FROM app_logs ORDER BY timestamp DESC, id DESC LIMIT $l", ("$l", limit));
 
     public void ClearLogs() => Exec("DELETE FROM app_logs");
+
+    // --- Processos em acompanhamento especial ---
+    public List<WatchedProcess> GetWatchedProcesses() =>
+        Query("SELECT * FROM watched_processes ORDER BY created_at DESC").Select(r => new WatchedProcess
+        {
+            Id = (string)r["id"]!,
+            IdMatter = r["id_matter"] is long m ? m : null,
+            LawsuitNumber = r["lawsuit_number"] as string ?? "",
+            Title = r["title"] as string ?? "",
+            ClientPrimary = r["client_primary"] as string ?? "",
+            Court = r["court"] as string ?? "",
+            LastStatus = r["last_status"] as string ?? "",
+            BaselineDone = (r["baseline_done"] is long b && b != 0),
+            LastCheckedAt = r["last_checked_at"] as string ?? "",
+            LastEventSummary = r["last_event_summary"] as string ?? "",
+        }).ToList();
+
+    public void UpsertWatchedProcess(WatchedProcess p) => Exec("""
+        INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary)
+        VALUES ($id, $im, $ln, $ti, $cp, $co, $ls, $bd, $lc, $le)
+        ON CONFLICT(id) DO UPDATE SET
+            id_matter = excluded.id_matter, lawsuit_number = excluded.lawsuit_number, title = excluded.title,
+            client_primary = excluded.client_primary, court = excluded.court, last_status = excluded.last_status,
+            baseline_done = excluded.baseline_done, last_checked_at = excluded.last_checked_at,
+            last_event_summary = excluded.last_event_summary
+        """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title),
+             ("$cp", p.ClientPrimary), ("$co", p.Court), ("$ls", p.LastStatus),
+             ("$bd", p.BaselineDone ? 1 : 0), ("$lc", p.LastCheckedAt), ("$le", p.LastEventSummary));
+
+    public void DeleteWatchedProcess(string id) => Exec("DELETE FROM watched_processes WHERE id = $id", ("$id", id));
+
+    public bool WatchedProcessExists(string id) =>
+        Query("SELECT 1 FROM watched_processes WHERE id = $id", ("$id", id)).Count > 0;
 }

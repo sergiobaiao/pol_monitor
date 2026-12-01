@@ -124,9 +124,10 @@ public partial class MainWindow : Window
         if (ViewHome == null) return; // disparado durante InitializeComponent
         var tag = (string)((FrameworkElement)sender).Tag;
         foreach (var (name, view) in new (string, UIElement)[] { ("Home", ViewHome), ("Tasks", ViewTasks), ("Calendar", ViewCalendar),
-                                                                   ("Notifications", ViewNotifications), ("Settings", ViewSettings), ("Logs", ViewLogs) })
+                                                                   ("Processes", ViewProcesses), ("Notifications", ViewNotifications), ("Settings", ViewSettings), ("Logs", ViewLogs) })
             view.Visibility = name == tag ? Visibility.Visible : Visibility.Collapsed;
         if (tag == "Logs") RefreshLogs();
+        else if (tag == "Processes") RefreshProcesses();
     }
 
     // --- Dados ---

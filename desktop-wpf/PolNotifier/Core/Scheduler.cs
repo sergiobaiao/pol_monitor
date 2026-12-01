@@ -15,6 +15,7 @@ public sealed class Scheduler(Config config, PolClient pol)
     public List<BoardItem>? LastBoard { get; private set; }
     public DateTime? LastSync { get; private set; }
     public event Action<ClassifiedItems>? SyncCompleted;
+    public event Action<List<SpecialAlert>>? SpecialAlertsDetected;
     public event Action<string>? StatusChanged;
     public Notifiers Notifiers => _notifiers;
     /// <summary>Nome do usuário (claim "name" do JWT), usado na saudação do e-mail.</summary>
@@ -33,6 +34,7 @@ public sealed class Scheduler(Config config, PolClient pol)
     {
         _running = false;
         SyncCompleted = null;
+        SpecialAlertsDetected = null;
         StatusChanged = null;
         _wake.Set();
     }
@@ -68,6 +70,9 @@ public sealed class Scheduler(Config config, PolClient pol)
             LastSync = DateTime.Now;
 
             if (c.HasItems) await SendReport(c, force);
+
+            var specialAlerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
+            if (specialAlerts.Count > 0) SpecialAlertsDetected?.Invoke(specialAlerts);
 
             StatusChanged?.Invoke($"Atualizado em {LastSync:HH:mm:ss}");
             SyncCompleted?.Invoke(c);
@@ -116,5 +121,20 @@ public sealed class Scheduler(Config config, PolClient pol)
         var c = LastClassified ?? await SyncAndNotify();
         _db.Log("INFO", "Envio manual do último relatório.");
         return await SendReport(c, force: true);
+    }
+
+    /// <summary>Verifica imediatamente os processos em acompanhamento especial.</summary>
+    public async Task<List<SpecialAlert>> CheckSpecialNow()
+    {
+        await _syncLock.WaitAsync();
+        try
+        {
+            var tasks = await pol.GetTasks();
+            var events = await pol.GetEvents();
+            var alerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
+            if (alerts.Count > 0) SpecialAlertsDetected?.Invoke(alerts);
+            return alerts;
+        }
+        finally { _syncLock.Release(); }
     }
 }

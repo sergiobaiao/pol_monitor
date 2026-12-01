@@ -1,0 +1,178 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using PolNotifier.Core;
+
+namespace PolNotifier.Ui;
+
+public partial class MainWindow
+{
+    public void RefreshProcessesIfVisible()
+    {
+        if (ViewProcesses.Visibility == Visibility.Visible) RefreshProcesses();
+    }
+
+    void RefreshProcesses()
+    {
+        WatchedProcessesList.Children.Clear();
+        var list = _db.GetWatchedProcesses();
+        if (list.Count == 0)
+        {
+            WatchedProcessesList.Children.Add(new TextBlock
+            {
+                Text = "Nenhum processo no acompanhamento especial. Busque acima ou cadastre manualmente.",
+                Foreground = Theme.Brush("#71717a"), FontSize = 12, Margin = new Thickness(0, 6, 0, 6)
+            });
+            return;
+        }
+        foreach (var p in list)
+        {
+            var dp = new DockPanel();
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(btns, Dock.Right);
+            var rm = new Button
+            {
+                Content = "Remover", Style = (Style)FindResource("FlatButton"),
+                Background = Theme.Brush("#7f1d1d"), Padding = new Thickness(10, 5, 10, 5), FontSize = 11
+            };
+            rm.Click += (_, _) => { _db.DeleteWatchedProcess(p.Id); RefreshProcesses(); };
+            btns.Children.Add(rm);
+            dp.Children.Add(btns);
+
+            var info = new StackPanel();
+            info.Children.Add(new TextBlock
+            {
+                Text = p.DisplayLabel, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap
+            });
+            var meta = string.Join(" • ", new[] { p.ClientPrimary, p.Court, p.LastStatus }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            if (!string.IsNullOrEmpty(meta))
+                info.Children.Add(new TextBlock { Text = meta, FontSize = 11, Foreground = Theme.Brush("#a1a1aa"), Margin = new Thickness(0, 2, 0, 0) });
+            var checkInfo = string.IsNullOrWhiteSpace(p.LastCheckedAt)
+                ? "Aguardando primeira verificação (capturará estado inicial sem alertar)"
+                : $"Última verificação: {p.LastCheckedAt}" + (string.IsNullOrWhiteSpace(p.LastEventSummary) ? "" : $" • {p.LastEventSummary}");
+            info.Children.Add(new TextBlock { Text = checkInfo, FontSize = 11, Foreground = Theme.Brush("#71717a"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            dp.Children.Add(info);
+
+            WatchedProcessesList.Children.Add(new Border
+            {
+                Background = Theme.Brush("#121215"), BorderBrush = Theme.Brush("#27272a"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 0, 8),
+                Child = dp
+            });
+        }
+    }
+
+    void OnProcSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) OnSearchMatters(sender, e);
+    }
+
+    async void OnSearchMatters(object sender, RoutedEventArgs e)
+    {
+        var q = TxtProcSearch.Text.Trim();
+        BtnSearchMatters.IsEnabled = false;
+        MatterSearchResults.Children.Clear();
+        MatterSearchResults.Children.Add(new TextBlock { Text = "Buscando no POL ADV...", Foreground = Theme.Brush("#a1a1aa"), FontSize = 12 });
+        try
+        {
+            var matters = await _pol.SearchMatters(textSearch: string.IsNullOrEmpty(q) ? null : q, size: 20);
+            MatterSearchResults.Children.Clear();
+            if (matters.Count == 0)
+            {
+                MatterSearchResults.Children.Add(new TextBlock { Text = "Nenhum processo encontrado.", Foreground = Theme.Brush("#71717a"), FontSize = 12 });
+                return;
+            }
+            var existing = _db.GetWatchedProcesses().Select(w => w.Id).ToHashSet();
+            foreach (var m in matters)
+            {
+                var wp = SpecialMonitor.FromMatter(m);
+                var dp = new DockPanel();
+                var add = new Button
+                {
+                    Content = existing.Contains(wp.Id) ? "✓ Monitorado" : "+ Monitorar",
+                    IsEnabled = !existing.Contains(wp.Id),
+                    Style = (Style)FindResource("FlatButton"),
+                    Background = existing.Contains(wp.Id) ? Theme.Brush("#27272a") : Theme.Brush("#1d4ed8"),
+                    Padding = new Thickness(10, 4, 10, 4), FontSize = 11
+                };
+                DockPanel.SetDock(add, Dock.Right);
+                add.Click += async (_, _) =>
+                {
+                    _db.UpsertWatchedProcess(wp);
+                    add.Content = "✓ Monitorado";
+                    add.IsEnabled = false;
+                    add.Background = Theme.Brush("#27272a");
+                    RefreshProcesses();
+                    await _scheduler.CheckSpecialNow();
+                    RefreshProcesses();
+                };
+                dp.Children.Add(add);
+
+                var st = new StackPanel();
+                st.Children.Add(new TextBlock { Text = wp.DisplayLabel, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis });
+                var sub = string.Join(" • ", new[] { wp.ClientPrimary, wp.Court, wp.LastStatus }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                if (!string.IsNullOrEmpty(sub))
+                    st.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = Theme.Brush("#a1a1aa"), TextTrimming = TextTrimming.CharacterEllipsis });
+                dp.Children.Add(st);
+
+                MatterSearchResults.Children.Add(new Border
+                {
+                    Background = Theme.Brush("#121215"), BorderBrush = Theme.Brush("#27272a"), BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 4),
+                    Child = dp
+                });
+            }
+        }
+        finally { BtnSearchMatters.IsEnabled = true; }
+    }
+
+    async void OnAddManualProcess(object sender, RoutedEventArgs e)
+    {
+        var cnj = TxtManualCnj.Text.Trim();
+        var title = TxtManualTitle.Text.Trim();
+        if (string.IsNullOrEmpty(cnj) && string.IsNullOrEmpty(title))
+        {
+            Alert.Show(this, "Atenção", "Informe o número CNJ ou um título para o processo.", isError: true);
+            return;
+        }
+        var norm = SpecialMonitor.DigitsOnly(cnj);
+        var id = !string.IsNullOrEmpty(norm)
+            ? $"manual_{norm}"
+            : $"manual_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(title.ToLowerInvariant())))[..12]}";
+        _db.UpsertWatchedProcess(new WatchedProcess
+        {
+            Id = id,
+            LawsuitNumber = cnj,
+            Title = string.IsNullOrEmpty(title) ? cnj : title,
+        });
+        TxtManualCnj.Text = "";
+        TxtManualTitle.Text = "";
+        RefreshProcesses();
+        await _scheduler.CheckSpecialNow();
+        RefreshProcesses();
+    }
+
+    async void OnCheckProcessesNow(object sender, RoutedEventArgs e)
+    {
+        BtnCheckProcesses.IsEnabled = false;
+        try
+        {
+            var alerts = await _scheduler.CheckSpecialNow();
+            RefreshProcesses();
+            if (alerts.Count == 0)
+                Alert.Show(this, "Processos", "Verificação concluída. Nenhuma novidade desde a última checagem.");
+        }
+        finally { BtnCheckProcesses.IsEnabled = true; }
+    }
+
+    void OnTestSpecialToast(object sender, RoutedEventArgs e) =>
+        SpecialToastWindow.ShowAlerts([
+            new SpecialAlert("test", "0001234-56.2024.8.00.0001 — Processo de Teste", "Movimentação (Teste)",
+                "Exemplo de toast persistente", "Este toast permanece visível na tela até que você clique em Dispensar.")
+        ], ShowFromTray);
+}

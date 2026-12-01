@@ -277,6 +277,52 @@ async def pol_get_tasks() -> List[Dict[str, Any]]:
 async def pol_get_events() -> List[Dict[str, Any]]:
     return await pol_fetch_all("/services/lawoffice/api/calendar/events?sort=startDate,asc", "eventos")
 
+async def pol_get_json(path: str) -> Any:
+    if not await pol_authenticate():
+        return None
+    status, _, body = await http_request(f"{GATEWAY_URL}{path}", headers=pol_headers())
+    if status != 200:
+        return None
+    try:
+        return json.loads(body.decode("utf-8"))
+    except Exception:
+        return None
+
+def _extract_list(data: Any) -> List[Dict[str, Any]]:
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        if isinstance(data.get("content"), list):
+            return data["content"]
+        if isinstance(data.get("page"), dict) and isinstance(data["page"].get("content"), list):
+            return data["page"]["content"]
+    return []
+
+async def pol_search_matters(text_search: str = "", lawsuit_number: str = "", size: int = 20) -> List[Dict[str, Any]]:
+    qs = f"size={size}&page=0"
+    if text_search.strip():
+        qs += f"&textSearch={urllib.parse.quote(text_search.strip())}"
+    if lawsuit_number.strip():
+        qs += f"&lawsuitNumber.equals={urllib.parse.quote(lawsuit_number.strip())}"
+    return _extract_list(await pol_get_json(f"/services/lawoffice/api/matter/matters?{qs}"))
+
+async def pol_get_matter_detail(id_matter: int) -> Optional[Dict[str, Any]]:
+    res = await pol_get_json(f"/services/lawoffice/api/matter/matters/{id_matter}")
+    return res if isinstance(res, dict) else None
+
+async def pol_get_matter_histories(id_matter: int, size: int = 20) -> Optional[List[Dict[str, Any]]]:
+    data = await pol_get_json(f"/services/lawoffice/api/matter/{id_matter}/histories?size={size}&page=0&sort=createdAt,desc")
+    if data is None:
+        data = await pol_get_json(f"/services/lawoffice/api/inbox/histories?idMatter.equals={id_matter}&size={size}&page=0")
+    return None if data is None else _extract_list(data)
+
+async def pol_get_subpoenas(lawsuit_number: str, size: int = 20) -> Optional[List[Dict[str, Any]]]:
+    if not lawsuit_number.strip():
+        return []
+    q = urllib.parse.quote(lawsuit_number.strip())
+    data = await pol_get_json(f"/services/lawoffice/api/inbox/subpoena?lawsuitNumber.equals={q}&size={size}&page=0&sort=publicationDate,desc")
+    return None if data is None else _extract_list(data)
+
 def board_data(tasks: List[Dict[str, Any]], events: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Tarefas (todas, inclusive concluídas) e compromissos para o Kanban e o calendário mensal."""
     now = datetime.now(TZ).replace(tzinfo=None)
@@ -716,6 +762,9 @@ INDEX_HTML = """<!DOCTYPE html>
       <button onclick="setTab('calendar')" id="tab-btn-calendar" class="nav-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-zinc-300 hover:bg-zinc-800 transition">
         <span>📅</span> <span>Calendário</span>
       </button>
+      <button onclick="setTab('processes')" id="tab-btn-processes" class="nav-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-zinc-300 hover:bg-zinc-800 transition">
+        <span>⚖️</span> <span>Processos</span>
+      </button>
       <button onclick="setTab('notifications')" id="tab-btn-notifications" class="nav-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-zinc-300 hover:bg-zinc-800 transition">
         <span>🔔</span> <span>Notificações</span>
       </button>
@@ -869,6 +918,45 @@ INDEX_HTML = """<!DOCTYPE html>
           </div>
         </div>
         <div id="cal-list-view" class="hidden card-glass p-4 space-y-2"></div>
+      </section>
+
+      <!-- ABA 3b: PROCESSOS (ACOMPANHAMENTO ESPECIAL) -->
+      <section id="view-processes" class="hidden space-y-6 max-w-5xl">
+        <div class="card-glass p-5 space-y-4">
+          <div class="flex flex-wrap justify-between items-center gap-3 border-b border-zinc-800 pb-3">
+            <div>
+              <h3 class="font-bold text-base text-zinc-100 flex items-center gap-2">⚖️ Acompanhamento Especial de Processos</h3>
+              <p class="text-xs text-zinc-400 mt-1">Processos cadastrados aqui são monitorados quanto a movimentações, intimações, tarefas/agenda e mudanças de status, enviando alerta por e-mail.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="testSpecialEmail()" class="bg-zinc-800 hover:bg-zinc-700 text-xs px-3 py-1.5 rounded-md text-zinc-300 font-medium">🧪 Testar E-mail</button>
+              <button onclick="checkProcessesNow()" id="btn-check-proc" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-1.5 rounded-md font-semibold">🔍 Verificar Agora</button>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <label class="text-xs text-zinc-400 font-semibold block">Buscar processo no POL ADV (CNJ, título ou cliente):</label>
+            <div class="flex gap-2">
+              <input type="text" id="proc-search-input" onkeydown="if(event.key==='Enter')searchMatters()" placeholder="Ex: 0001234-56.2024... ou nome da parte" class="bg-zinc-800 border border-zinc-700 text-xs p-2 rounded flex-1 outline-none">
+              <button onclick="searchMatters()" id="btn-search-matters" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-4 py-2 rounded font-semibold">🔎 Buscar no POL</button>
+            </div>
+            <div id="proc-search-results" class="space-y-1.5"></div>
+          </div>
+
+          <div class="bg-zinc-900/70 border border-zinc-800 rounded-lg p-3 space-y-2">
+            <span class="text-xs font-semibold text-zinc-300 block">Ou cadastrar manualmente:</span>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
+              <input type="text" id="proc-manual-cnj" placeholder="Número CNJ" class="md:col-span-4 bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
+              <input type="text" id="proc-manual-title" placeholder="Título / Partes / Observação" class="md:col-span-6 bg-zinc-800 border border-zinc-700 text-xs p-2 rounded outline-none">
+              <button onclick="addManualProcess()" class="md:col-span-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs px-3 py-2 rounded font-semibold">+ Adicionar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-glass p-5 space-y-3">
+          <h3 class="font-bold text-sm text-zinc-200">📌 Processos Monitorados</h3>
+          <div id="watched-processes-list" class="space-y-2 text-xs text-zinc-400">Carregando...</div>
+        </div>
       </section>
 
       <!-- ABA 4: NOTIFICAÇÕES -->
@@ -1090,7 +1178,7 @@ INDEX_HTML = """<!DOCTYPE html>
     let currentTaskFilter = 'all';
 
     function setTab(tabName) {
-      ['dashboard', 'tasks', 'calendar', 'notifications', 'config', 'logs'].forEach(t => {
+      ['dashboard', 'tasks', 'calendar', 'processes', 'notifications', 'config', 'logs'].forEach(t => {
         document.getElementById('view-' + t).classList.add('hidden');
         document.getElementById('tab-btn-' + t).classList.remove('active-tab');
       });
@@ -1098,6 +1186,7 @@ INDEX_HTML = """<!DOCTYPE html>
       document.getElementById('tab-btn-' + tabName).classList.add('active-tab');
 
       if ((tabName === 'tasks' || tabName === 'calendar') && !boardLoaded) loadBoard();
+      if (tabName === 'processes') loadProcesses();
       if (tabName === 'logs') loadLogs();
       if (tabName === 'config' || tabName === 'notifications') loadConfig();
     }
@@ -1670,6 +1759,149 @@ INDEX_HTML = """<!DOCTYPE html>
       });
     }
 
+    let watchedIds = new Set();
+
+    async function loadProcesses() {
+      const res = await fetch('/api/watched-processes');
+      renderWatchedProcesses(await res.json());
+    }
+
+    function renderWatchedProcesses(list) {
+      const box = document.getElementById('watched-processes-list');
+      watchedIds = new Set((list || []).map(p => p.id));
+      if (!list || !list.length) {
+        box.innerHTML = '<p class="text-zinc-500">Nenhum processo no acompanhamento especial. Busque acima ou cadastre manualmente.</p>';
+        return;
+      }
+      box.innerHTML = '';
+      list.forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'bg-zinc-900/70 border border-zinc-800 rounded-lg p-3 flex justify-between items-center gap-3';
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'text-sm font-semibold text-zinc-100 truncate';
+        titleEl.textContent = [p.lawsuit_number, p.title].filter(Boolean).join(' — ') || p.id;
+        info.appendChild(titleEl);
+        const meta = [p.client_primary, p.court, p.last_status].filter(Boolean).join(' • ');
+        if (meta) {
+          const metaEl = document.createElement('div');
+          metaEl.className = 'text-xs text-zinc-400 mt-0.5 truncate';
+          metaEl.textContent = meta;
+          info.appendChild(metaEl);
+        }
+        const checkEl = document.createElement('div');
+        checkEl.className = 'text-[11px] text-zinc-500 mt-0.5';
+        checkEl.textContent = p.last_checked_at
+          ? 'Última verificação: ' + p.last_checked_at + (p.last_event_summary ? ' • ' + p.last_event_summary : '')
+          : 'Aguardando primeira verificação (capturará estado inicial sem alertar)';
+        info.appendChild(checkEl);
+        const rmBtn = document.createElement('button');
+        rmBtn.className = 'bg-red-900/70 hover:bg-red-800 text-red-100 text-xs px-3 py-1.5 rounded shrink-0';
+        rmBtn.textContent = 'Remover';
+        rmBtn.onclick = () => removeWatchedProcess(p.id);
+        div.appendChild(info);
+        div.appendChild(rmBtn);
+        box.appendChild(div);
+      });
+    }
+
+    async function searchMatters() {
+      const q = document.getElementById('proc-search-input').value.trim();
+      const box = document.getElementById('proc-search-results');
+      const btn = document.getElementById('btn-search-matters');
+      btn.disabled = true;
+      box.innerHTML = '<p class="text-xs text-zinc-400">Buscando no POL ADV...</p>';
+      try {
+        const res = await fetch('/api/matters/search?q=' + encodeURIComponent(q));
+        const items = await res.json();
+        box.innerHTML = '';
+        if (!items.length) {
+          box.innerHTML = '<p class="text-xs text-zinc-500">Nenhum processo encontrado.</p>';
+          return;
+        }
+        items.forEach(m => {
+          const row = document.createElement('div');
+          row.className = 'bg-zinc-900/70 border border-zinc-800 rounded p-2.5 flex justify-between items-center gap-2';
+          const info = document.createElement('div');
+          info.className = 'min-w-0';
+          const titleEl = document.createElement('div');
+          titleEl.className = 'text-xs font-semibold text-zinc-100 truncate';
+          titleEl.textContent = [m.lawsuit_number, m.title].filter(Boolean).join(' — ');
+          info.appendChild(titleEl);
+          const sub = [m.client_primary, m.court, m.last_status].filter(Boolean).join(' • ');
+          if (sub) {
+            const subEl = document.createElement('div');
+            subEl.className = 'text-[11px] text-zinc-400 truncate';
+            subEl.textContent = sub;
+            info.appendChild(subEl);
+          }
+          const already = watchedIds.has(m.id);
+          const addBtn = document.createElement('button');
+          addBtn.disabled = already;
+          addBtn.className = already
+            ? 'bg-zinc-700 text-zinc-300 text-xs px-3 py-1 rounded shrink-0'
+            : 'bg-blue-700 hover:bg-blue-600 text-white text-xs px-3 py-1 rounded shrink-0';
+          addBtn.textContent = already ? '✓ Monitorado' : '+ Monitorar';
+          addBtn.onclick = async () => {
+            addBtn.disabled = true;
+            await fetch('/api/watched-processes', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(m)
+            });
+            addBtn.textContent = '✓ Monitorado';
+            addBtn.className = 'bg-zinc-700 text-zinc-300 text-xs px-3 py-1 rounded shrink-0';
+            await fetch('/api/watched-processes/check', { method: 'POST' });
+            loadProcesses();
+          };
+          row.appendChild(info);
+          row.appendChild(addBtn);
+          box.appendChild(row);
+        });
+      } finally { btn.disabled = false; }
+    }
+
+    async function addManualProcess() {
+      const cnj = document.getElementById('proc-manual-cnj').value.trim();
+      const title = document.getElementById('proc-manual-title').value.trim();
+      if (!cnj && !title) return alert('Informe o número CNJ ou um título.');
+      await fetch('/api/watched-processes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lawsuit_number: cnj, title: title || cnj })
+      });
+      document.getElementById('proc-manual-cnj').value = '';
+      document.getElementById('proc-manual-title').value = '';
+      await fetch('/api/watched-processes/check', { method: 'POST' });
+      loadProcesses();
+    }
+
+    async function removeWatchedProcess(id) {
+      await fetch('/api/watched-processes?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      loadProcesses();
+    }
+
+    async function checkProcessesNow() {
+      const btn = document.getElementById('btn-check-proc');
+      btn.disabled = true; btn.textContent = '⏳ Verificando...';
+      try {
+        const res = await fetch('/api/watched-processes/check', { method: 'POST' });
+        const data = await res.json();
+        renderWatchedProcesses(data.processes || []);
+        if ((data.alerts || []).length) {
+          const msg = data.email_result ? ` (${data.email_result.message})` : '';
+          alert(`${data.alerts.length} novidade(s) encontrada(s)!` + msg);
+        } else {
+          alert('Verificação concluída. Nenhuma novidade desde a última checagem.');
+        }
+      } finally { btn.disabled = false; btn.textContent = '🔍 Verificar Agora'; }
+    }
+
+    async function testSpecialEmail() {
+      const res = await fetch('/api/watched-processes/test-email', { method: 'POST' });
+      const data = await res.json();
+      alert(data.message || 'Teste concluído.');
+    }
+
     window.onload = function() {
       triggerSync();
       // Volta do Google após "Conectar Gmail"
@@ -1821,6 +2053,11 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
         CTX["error"] = None
         tasks = await pol_get_tasks()
         events = await pol_get_events()
+        special_alerts = await check_special_processes(tasks, events)
+        if special_alerts:
+            await send_special_email(special_alerts)
+        if user_watched():
+            save_store()
         classified = classify_items(tasks, events)
         return json_response(200, {**classified, "error": CTX.get("error")})
 
@@ -1950,6 +2187,72 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
     # 4b. Logs
     if path == "/api/logs":
         return json_response(200, LOGS.get(CTX["sub"], []))
+
+    # 4c. Acompanhamento especial de processos
+    if path == "/api/matters/search":
+        q = (urllib.parse.parse_qs(query).get("q") or [""])[0]
+        matters = await pol_search_matters(text_search=q, size=20)
+        return json_response(200, [matter_to_watched(m) for m in matters])
+
+    if path == "/api/watched-processes":
+        watched = user_watched()
+        if method == "GET":
+            return json_response(200, watched)
+        if method == "POST":
+            try:
+                req = json.loads(body_bytes.decode("utf-8"))
+            except Exception as e:
+                return json_response(400, {"error": str(e)})
+            cnj = (req.get("lawsuit_number") or "").strip()
+            title = (req.get("title") or cnj or "Processo sem título").strip()
+            raw_im = req.get("id_matter")
+            try:
+                id_matter = int(raw_im) if raw_im is not None and raw_im != "" else None
+            except (ValueError, TypeError):
+                return json_response(400, {"error": "id_matter inválido."})
+            digits = "".join(ch for ch in cnj if ch.isdigit())
+            h_title = hashlib.sha256(title.lower().encode("utf-8")).hexdigest()[:12]
+            pid = req.get("id") or (f"matter_{id_matter}" if id_matter else (f"manual_{digits}" if digits else f"manual_{h_title}"))
+            entry = {
+                "id": pid,
+                "id_matter": id_matter,
+                "lawsuit_number": cnj,
+                "title": title,
+                "client_primary": (req.get("client_primary") or "").strip(),
+                "court": (req.get("court") or "").strip(),
+                "last_status": (req.get("last_status") or "").strip(),
+                "baseline_done": False,
+                "last_checked_at": "",
+                "last_event_summary": "",
+            }
+            watched[:] = [w for w in watched if w.get("id") != pid]
+            watched.insert(0, entry)
+            save_store()
+            log("INFO", f"Processo adicionado ao acompanhamento especial: {cnj or title}")
+            return json_response(200, watched)
+        if method == "DELETE":
+            pid = (urllib.parse.parse_qs(query).get("id") or [""])[0]
+            watched[:] = [w for w in watched if w.get("id") != pid]
+            save_store()
+            return json_response(200, watched)
+
+    if path == "/api/watched-processes/check" and method == "POST":
+        alerts = await check_special_processes(await pol_get_tasks(), await pol_get_events())
+        email_res = None
+        if alerts:
+            ok, msg = await send_special_email(alerts)
+            email_res = {"success": ok, "message": msg}
+        save_store()
+        return json_response(200, {"alerts": alerts, "processes": user_watched(), "email_result": email_res})
+
+    if path == "/api/watched-processes/test-email" and method == "POST":
+        ok, msg = await send_special_email([{
+            "process_label": "0001234-56.2024.8.00.0001 — Processo de Teste",
+            "category": "Movimentação (Teste)",
+            "summary": "Exemplo de alerta do acompanhamento especial",
+            "detail": "Este e-mail confirma que os alertas do acompanhamento especial de processos estão funcionando.",
+        }])
+        return json_response(200, {"success": ok, "message": msg})
 
     # 5. Teste de Canal
     if path == "/api/test-channel" and method == "POST":
@@ -2148,6 +2451,179 @@ def format_openwa(c: Dict[str, Any]) -> str:
                           "⏳ TAREFAS ATRASADAS / PENDENTES:", "tarefas", "Acesse: https://office.pol.adv.br",
                           "*⚖️ POL ADV — Resumo de Prazos*")
 
+def user_watched() -> List[Dict[str, Any]]:
+    return STORE["users"][CTX["sub"]].setdefault("watched_processes", [])
+
+def matter_to_watched(m: Dict[str, Any]) -> Dict[str, Any]:
+    id_matter = m.get("id")
+    num = (m.get("lawsuitNumber") or m.get("lawsuitLegacyNumber") or "").strip()
+    title = (m.get("title") or m.get("subject") or "Processo sem título").strip()
+    cp = m.get("clientPrimary")
+    client = (cp.get("name") if isinstance(cp, dict) else cp) or ""
+    ct = m.get("court")
+    court = (ct.get("name") if isinstance(ct, dict) else ct) or ""
+    ms = m.get("matterStatus")
+    status = (ms.get("name") if isinstance(ms, dict) else ms) or ""
+    digits = "".join(ch for ch in num if ch.isdigit())
+    return {
+        "id": f"matter_{id_matter}" if id_matter else f"manual_{digits}",
+        "id_matter": id_matter,
+        "lawsuit_number": num,
+        "title": title,
+        "client_primary": str(client).strip(),
+        "court": str(court).strip(),
+        "last_status": str(status).strip(),
+    }
+
+def _digits(s: str) -> str:
+    return "".join(ch for ch in (s or "") if ch.isdigit())
+
+async def check_special_processes(tasks: List[Dict[str, Any]], events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    watched = user_watched()
+    if not watched:
+        return []
+    user = STORE["users"][CTX["sub"]]
+    seen_list: List[str] = user.setdefault("special_seen", [])
+    seen = set(seen_list)
+    alerts: List[Dict[str, Any]] = []
+    now_str = datetime.now(TZ).strftime("%d/%m/%Y %H:%M")
+
+    for p in list(watched):
+        label = " — ".join(x for x in (p.get("lawsuit_number"), p.get("title")) if x) or p["id"]
+        proc_alerts: List[Dict[str, Any]] = []
+        had_error = False
+
+        def handle_item(key: str, category: str, summary: str, detail: str):
+            if key in seen:
+                return
+            seen.add(key)
+            seen_list.append(key)
+            if p.get("baseline_done"):
+                proc_alerts.append({"process_id": p["id"], "process_label": label, "category": category, "summary": summary, "detail": detail})
+
+        if not p.get("id_matter") and p.get("lawsuit_number"):
+            found = await pol_search_matters(lawsuit_number=p["lawsuit_number"], size=1)
+            if found:
+                m = matter_to_watched(found[0])
+                p["id_matter"] = m["id_matter"]
+                for k in ("title", "client_primary", "court", "last_status"):
+                    if not p.get(k) and m.get(k):
+                        p[k] = m[k]
+
+        id_matter = p.get("id_matter")
+        if id_matter:
+            detail = await pol_get_matter_detail(int(id_matter))
+            if detail is None:
+                had_error = True
+            else:
+                ms = detail.get("matterStatus")
+                st = ((ms.get("name") if isinstance(ms, dict) else ms) or "").strip()
+                eff = f"{st} (Arquivado)".strip() if detail.get("isArchived") else st
+                if eff and p.get("baseline_done") and eff.lower() != (p.get("last_status") or "").lower():
+                    handle_item(f"proc_status_{p['id']}_{p.get('last_status', '')}_{eff}_{int(time.time())}",
+                                "Status do Processo", f"Status alterado: {p.get('last_status', '')} → {eff}", f"Processo {label}")
+                if eff:
+                    p["last_status"] = eff
+
+            histories = await pol_get_matter_histories(int(id_matter))
+            if histories is None:
+                had_error = True
+            else:
+                for h in histories:
+                    hid = h.get("id")
+                    if hid is None:
+                        continue
+                    dt = parse_date(h.get("createdAt") or h.get("historyDate"))
+                    dstr = dt.strftime("%d/%m/%Y %H:%M") if dt else ""
+                    content = (h.get("content") or "Nova movimentação registrada").strip()
+                    summary = content if len(content) <= 120 else content[:119] + "…"
+                    dom = h.get("historyDomain")
+                    cat = (dom.get("name") if isinstance(dom, dict) else dom) or "Movimentação"
+                    handle_item(f"proc_hist_{p['id']}_{hid}", str(cat), summary, f"{dstr} — {content}" if dstr else content)
+
+        cnj = p.get("lawsuit_number") or ""
+        if cnj:
+            subpoenas = await pol_get_subpoenas(cnj)
+            if subpoenas is None:
+                had_error = True
+            else:
+                for s in subpoenas:
+                    sid = s.get("id")
+                    if sid is None:
+                        continue
+                    pub = parse_date(s.get("publicationDate") or s.get("availabilityDate"))
+                    dl = parse_date(s.get("deadlineStart"))
+                    info = f"Publicação {pub.strftime('%d/%m/%Y') if pub else ''}" + (f" • Prazo {dl.strftime('%d/%m/%Y')}" if dl else "")
+                    handle_item(f"proc_subp_{p['id']}_{sid}", "Intimação / Publicação", info, f"Nova intimação para {cnj} ({info})")
+
+        cnj_norm = _digits(cnj)
+        title_q = (p.get("title") or "").lower()
+        def matches(obj: Dict[str, Any], field: str) -> bool:
+            hay = f"{obj.get(field) or ''} {obj.get('description') or ''}"
+            if cnj and cnj.lower() in hay.lower():
+                return True
+            if len(cnj_norm) >= 10 and cnj_norm in _digits(hay):
+                return True
+            return (not cnj) and len(title_q) >= 5 and title_q in hay.lower()
+
+        for t in tasks:
+            if t.get("id") is not None and matches(t, "name"):
+                dt = parse_date(t.get("deadline"))
+                dl = dt.strftime("%d/%m/%Y") if dt else "Sem prazo"
+                name = t.get("name") or "Tarefa"
+                handle_item(f"proc_task_{p['id']}_{t['id']}", "Tarefa Vinculada", f"{name} ({dl})", f"Tarefa: {name} • Prazo: {dl}")
+
+        for ev in events:
+            if ev.get("id") is not None and matches(ev, "title"):
+                dt = parse_date(ev.get("startDate"))
+                dstr = dt.strftime("%d/%m/%Y %H:%M") if dt else ""
+                title = ev.get("title") or "Compromisso"
+                handle_item(f"proc_event_{p['id']}_{ev['id']}", "Agenda Vinculada", f"{title} ({dstr})", f"Compromisso: {title} • {dstr}")
+
+        if not had_error:
+            p["baseline_done"] = True
+        p["last_checked_at"] = now_str
+        if proc_alerts:
+            p["last_event_summary"] = f"{proc_alerts[0]['category']}: {proc_alerts[0]['summary']}"
+            alerts.extend(proc_alerts)
+
+    if alerts:
+        log("INFO", f"Acompanhamento especial: {len(alerts)} novidade(s) detectada(s).")
+    return alerts
+
+def special_email_html(alerts: List[Dict[str, Any]], user_name: str) -> str:
+    esc = html.escape
+    name = esc(user_name) if user_name.strip() else "Olá"
+    rows = "".join(
+        f'<tr><td style="padding:12px 0;border-bottom:1px solid #e4e4e7;">'
+        f'<div style="font-family:{_SANS};font-size:11px;font-weight:700;color:#b45309;text-transform:uppercase;">{esc(a["category"])}</div>'
+        f'<div style="font-family:{_SANS};font-size:15px;font-weight:700;color:{_INK};margin-top:2px;">{esc(a["process_label"])}</div>'
+        f'<div style="font-family:{_SANS};font-size:14px;color:#3f3f46;margin-top:4px;">{esc(a["detail"])}</div>'
+        f'</td></tr>'
+        for a in alerts
+    )
+    sent = datetime.now(TZ).strftime("%d/%m/%Y às %H:%M")
+    return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"></head>
+<body style="margin:0;padding:0;background:{_DESK};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{_DESK};">
+    <tr><td align="center" style="padding:24px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background:{_PAPER};border-radius:12px;overflow:hidden;">
+        <tr><td style="background:#b45309;padding:10px 32px;font-family:{_SANS};font-size:12px;font-weight:700;letter-spacing:0.08em;color:#ffffff;text-transform:uppercase;">Acompanhamento Especial de Processos</td></tr>
+        <tr><td style="padding:24px 32px 0;font-family:{_SERIF};font-size:22px;font-weight:700;color:{_INK};">{len(alerts)} novidade(s) detectada(s)</td></tr>
+        <tr><td style="padding:10px 32px 0;font-family:{_SANS};font-size:14px;color:{_INK};">{name}, há novas atualizações nos processos em acompanhamento especial:</td></tr>
+        <tr><td style="padding:16px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{rows}</table></td></tr>
+        <tr><td style="padding:24px 32px;"><a href="https://office.pol.adv.br/" style="display:inline-block;padding:10px 18px;background:{_INK};color:#ffffff;font-family:{_SANS};font-size:13px;font-weight:600;text-decoration:none;border-radius:8px;">Abrir o POL ADV</a></td></tr>
+        <tr><td style="padding:0 32px 24px;font-family:{_SANS};font-size:12px;color:{_MUTED};">Enviado pelo POL ADV Notifier em {sent}.</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+
+async def send_special_email(alerts: List[Dict[str, Any]]) -> Tuple[bool, str]:
+    subject = f"[POL ADV] Acompanhamento Especial: {len(alerts)} novidade(s)"
+    plain = "\n".join(f"[{a['category']}] {a['process_label']}: {a['detail']}" for a in alerts)
+    return await send_email(subject, special_email_html(alerts, user_first_name()), plain)
+
 async def send_report(classified: Dict[str, Any]) -> List[Tuple[str, bool, str]]:
     """Envia o resumo para todos os canais configurados do usuário em CTX (mesmas mensagens do desktop).
     Devolve (canal, ok, mensagem)."""
@@ -2182,6 +2658,11 @@ async def run_cron() -> bool:
             continue
         tasks = await pol_get_tasks()
         events = await pol_get_events()
+        special_alerts = await check_special_processes(tasks, events)
+        if special_alerts:
+            await send_special_email(special_alerts)
+        if user_watched():
+            save_store()
         classified = classify_items(tasks, events)
         ids = {it["id"] for key in ("today", "tomorrow", "this_week", "overdue") for it in classified[key]}
 
@@ -2228,7 +2709,7 @@ class Default(WorkerEntrypoint):
         await cf_load_store(self.env)
         status, content_type, response_bytes, extra_headers = await handle_route(
             url.path, method, body, request.headers.get("Cookie") or "", url.query, f"{url.scheme}://{url.netloc}")
-        if method == "POST" or url.path.startswith("/oauth/"):
+        if method in ("POST", "DELETE") or url.path.startswith("/oauth/"):
             await cf_save_store(self.env)
 
         headers = {"Content-Type": content_type, **dict(extra_headers)}
@@ -2279,6 +2760,9 @@ def run_local():
             length = int(self.headers.get("Content-Length", 0))
             self._route("POST", self.rfile.read(length) if length > 0 else b"")
 
+        def do_DELETE(self):
+            self._route("DELETE", b"")
+
         def _reply(self, status, ctype, body, extra_headers):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
@@ -2290,7 +2774,7 @@ def run_local():
         def do_OPTIONS(self):
             self.send_response(200)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "*")
             self.end_headers()
 

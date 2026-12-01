@@ -20,6 +20,7 @@
                 <RadioButton Style="{StaticResource NavButton}" Content="📊  Widgets / Início" Tag="Home" IsChecked="True" Checked="OnNav"/>
                 <RadioButton Style="{StaticResource NavButton}" Content="📋  Tarefas" Tag="Tasks" Checked="OnNav"/>
                 <RadioButton Style="{StaticResource NavButton}" Content="📅  Calendário" Tag="Calendar" Checked="OnNav"/>
+                <RadioButton Style="{StaticResource NavButton}" Content="⚖️  Processos" Tag="Processes" Checked="OnNav"/>
                 <RadioButton Style="{StaticResource NavButton}" Content="🔔  Notificações" Tag="Notifications" Checked="OnNav"/>
                 <RadioButton Style="{StaticResource NavButton}" Content="⚙️  Configurações" Tag="Settings" Checked="OnNav"/>
                 <RadioButton Style="{StaticResource NavButton}" Content="📜  Logs &amp; Histórico" Tag="Logs" Checked="OnNav"/>
@@ -142,6 +143,52 @@
                         </TabItem>
                     </TabControl>
                 </DockPanel>
+
+                <!-- PROCESSOS (ACOMPANHAMENTO ESPECIAL) -->
+                <ScrollViewer x:Name="ViewProcesses" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="🔔 Testar Toast" Style="{StaticResource FlatButton}" Background="#27272a" Margin="0,0,8,0" Click="OnTestSpecialToast"/>
+                                        <Button x:Name="BtnCheckProcesses" Content="🔍 Verificar Agora" Style="{StaticResource AccentButton}" Click="OnCheckProcessesNow"/>
+                                    </StackPanel>
+                                    <TextBlock Text="⚖️ Acompanhamento Especial de Processos" Style="{StaticResource CardTitle}" Margin="0"/>
+                                </DockPanel>
+                                <TextBlock Text="Processos cadastrados aqui são monitorados quanto a novas movimentações, intimações/publicações, tarefas/agenda e mudanças de status, gerando um toast persistente que só fecha quando você dispensar."
+                                           Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                <TextBlock Text="Buscar processo no POL ADV (número CNJ, título ou cliente):" Style="{StaticResource FieldLabel}"/>
+                                <DockPanel Margin="0,2,0,8">
+                                    <Button x:Name="BtnSearchMatters" DockPanel.Dock="Right" Content="🔎 Buscar no POL" Style="{StaticResource AccentButton}" Margin="8,0,0,0" Click="OnSearchMatters"/>
+                                    <TextBox x:Name="TxtProcSearch" KeyDown="OnProcSearchKeyDown" ToolTip="Digite número CNJ, nome do cliente ou título e pressione Enter"/>
+                                </DockPanel>
+                                <StackPanel x:Name="MatterSearchResults" Margin="0,0,0,8"/>
+                                <Border Background="#121215" BorderBrush="#27272a" BorderThickness="1" CornerRadius="8" Padding="12">
+                                    <StackPanel>
+                                        <TextBlock Text="Ou cadastrar manualmente:" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Fg}" Margin="0,0,0,6"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="240"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtManualCnj" Margin="0,0,8,0" ToolTip="Número CNJ (ex: 0001234-56.2024.8.00.0001)"/>
+                                            <TextBox x:Name="TxtManualTitle" Grid.Column="1" Margin="0,0,8,0" ToolTip="Título / Partes / Observação"/>
+                                            <Button Grid.Column="2" Content="+ Adicionar" Style="{StaticResource FlatButton}" Background="#15803d" Click="OnAddManualProcess"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="📌 Processos Monitorados" Style="{StaticResource CardTitle}"/>
+                                <StackPanel x:Name="WatchedProcessesList"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
 
                 <!-- NOTIFICAÇÕES -->
                 <ScrollViewer x:Name="ViewNotifications" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

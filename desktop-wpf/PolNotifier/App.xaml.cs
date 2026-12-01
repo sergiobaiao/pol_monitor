@@ -101,6 +101,7 @@ public partial class App : Application
         readonly FenceWindow _fence;
         readonly MainWindow _main;
         readonly Forms.NotifyIcon _tray;
+        volatile bool _disposed;
 
         public Session(App app, Database db, Config config, PolClient pol, string userName)
         {
@@ -116,11 +117,22 @@ public partial class App : Application
             var ui = app.Dispatcher;
             _scheduler.SyncCompleted += c => ui.BeginInvoke(() =>
             {
+                if (_disposed) return;
                 _fence.UpdateData(c);
                 _main.UpdateData(c, _scheduler.LastBoard);
             });
-            _scheduler.StatusChanged += s => ui.BeginInvoke(() => _main.SetStatus(s.StartsWith("Erro") ? $"🔴 {s}" : $"🟢 {s}",
-                s.StartsWith("Erro") ? "#ef4444" : "#10b981"));
+            _scheduler.SpecialAlertsDetected += alerts => ui.BeginInvoke(() =>
+            {
+                if (_disposed) return;
+                SpecialToastWindow.ShowAlerts(alerts, () => _main.ShowFromTray());
+                _main.RefreshProcessesIfVisible();
+            });
+            _scheduler.StatusChanged += s => ui.BeginInvoke(() =>
+            {
+                if (_disposed) return;
+                _main.SetStatus(s.StartsWith("Erro") ? $"🔴 {s}" : $"🟢 {s}",
+                    s.StartsWith("Erro") ? "#ef4444" : "#10b981");
+            });
 
             if (config.DesktopFenceEnabled) _fence.Show();
             if (!config.StartMinimized) _main.Show();
@@ -154,8 +166,10 @@ public partial class App : Application
 
         public void Dispose()
         {
+            _disposed = true;
             // Uma sincronização em andamento não pode tocar a UI destruída (Stop limpa os eventos)
             _scheduler.Stop();
+            SpecialToastWindow.CloseAll();
             _tray.Visible = false;
             _tray.Dispose();
             _main.AllowClose = true;

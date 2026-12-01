@@ -307,4 +307,61 @@ public sealed class PolClient(Config config)
             return [];
         }
     }
+
+    async Task<JsonNode?> GetJson(string path)
+    {
+        if (!await Authenticate()) return null;
+        var resp = await Http.SendAsync(Get(path));
+        if (!resp.IsSuccessStatusCode) return null;
+        return JsonNode.Parse(await resp.Content.ReadAsStringAsync());
+    }
+
+    static List<JsonObject> ExtractArray(JsonNode? node) =>
+        (node as JsonArray ?? (node as JsonObject)?["content"] as JsonArray ?? (node as JsonObject)?["page"]?["content"] as JsonArray ?? [])
+        .OfType<JsonObject>().ToList();
+
+    public async Task<List<JsonObject>> SearchMatters(string? textSearch = null, string? lawsuitNumber = null, int size = 30)
+    {
+        try
+        {
+            var qs = $"size={size}&page=0";
+            if (!string.IsNullOrWhiteSpace(textSearch)) qs += $"&textSearch={Uri.EscapeDataString(textSearch.Trim())}";
+            if (!string.IsNullOrWhiteSpace(lawsuitNumber)) qs += $"&lawsuitNumber.equals={Uri.EscapeDataString(lawsuitNumber.Trim())}";
+            return ExtractArray(await GetJson($"/services/lawoffice/api/matter/matters?{qs}"));
+        }
+        catch (Exception e)
+        {
+            _db.Log("WARNING", $"Erro ao buscar processos no POL: {e.Message}");
+            return [];
+        }
+    }
+
+    public async Task<JsonObject?> GetMatterDetail(long idMatter)
+    {
+        try { return await GetJson($"/services/lawoffice/api/matter/matters/{idMatter}") as JsonObject; }
+        catch { return null; }
+    }
+
+    public async Task<List<JsonObject>?> GetMatterHistories(long idMatter, int size = 20)
+    {
+        try
+        {
+            var node = await GetJson($"/services/lawoffice/api/matter/{idMatter}/histories?size={size}&page=0&sort=createdAt,desc")
+                       ?? await GetJson($"/services/lawoffice/api/inbox/histories?idMatter.equals={idMatter}&size={size}&page=0");
+            return node == null ? null : ExtractArray(node);
+        }
+        catch { return null; }
+    }
+
+    public async Task<List<JsonObject>?> GetSubpoenas(string lawsuitNumber, int size = 20)
+    {
+        if (string.IsNullOrWhiteSpace(lawsuitNumber)) return [];
+        try
+        {
+            var q = Uri.EscapeDataString(lawsuitNumber.Trim());
+            var node = await GetJson($"/services/lawoffice/api/inbox/subpoena?lawsuitNumber.equals={q}&size={size}&page=0&sort=publicationDate,desc");
+            return node == null ? null : ExtractArray(node);
+        }
+        catch { return null; }
+    }
 }
