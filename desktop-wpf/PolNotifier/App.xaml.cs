@@ -145,6 +145,7 @@ public partial class App : Application
                 if (_disposed) return;
                 _fence.UpdateData(c);
                 _main.UpdateData(c, _scheduler.LastBoard);
+                _main.RefreshProcessesIfVisible();
             });
             _scheduler.SpecialAlertsDetected += alerts => ui.BeginInvoke(() =>
             {

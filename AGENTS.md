@@ -63,7 +63,7 @@ Projeto `desktop-wpf/PolNotifier` (net10.0-windows, WPF + WinForms só pelo `Not
 | `Core/Board.cs` | Modelo do Kanban e do calendário mensal |
 | `Ui/FenceWindow.*` | Widget de Área de Trabalho (regras na seção 3b/6) |
 | `Ui/SpecialToastWindow.*` | Toast WPF persistente (só fecha ao clicar em Dispensar) para acompanhamento especial |
-| `Ui/MainWindow.*`, `Ui/LoginWindow.*`, `Ui/Alert.cs`, `Ui/Theme.cs` | Painel (inclui `MainWindow.Processes.cs`), login, modal informativo, cor de destaque do Windows |
+| `Ui/MainWindow.*`, `Ui/LoginWindow.*`, `Ui/Alert.cs`, `Ui/Theme.cs` | Painel (inclui `MainWindow.Processes.cs` e `LinkProcessWindow.*`), login, modal informativo, cor de destaque do Windows |
 | `installer/PolNotifier.nsi` | Instalador NSIS por usuário |
 
 Comportamentos que não são óbvios:

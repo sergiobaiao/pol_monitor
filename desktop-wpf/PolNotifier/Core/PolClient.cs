@@ -35,11 +35,28 @@ public sealed class PolClient(Config config)
     // O login do app identifica o usuário/banco; a conta da API é quem de fato é consultado no POL.
     // Por padrão são a mesma, mas podem ser diferentes (Configurações → Conta da API).
     string _loginEmail = "", _loginPassword = "", _activeUser = "", _activePassword = "", _apiSub = "";
+    string? _loginAccessToken;
+    DateTime _loginExpiry;
     public const string ApiCredentialService = "POL ADV Notifier API";
 
     /// <summary>Usuário cuja conta a API está usando agora.</summary>
     public string ApiUser => _activeUser;
     public bool UsesLoginAccount => string.Equals(_activeUser, _loginEmail, StringComparison.OrdinalIgnoreCase);
+
+    public async Task<string?> GetLoginAccessToken()
+    {
+        if (UsesLoginAccount) return await Authenticate() ? _accessToken : null;
+        if (_loginAccessToken != null && DateTime.UtcNow < _loginExpiry) return _loginAccessToken;
+        if (string.IsNullOrEmpty(_loginEmail) || string.IsNullOrEmpty(_loginPassword)) return null;
+        try
+        {
+            var t = await KeycloakLogin(_loginEmail, _loginPassword);
+            _loginAccessToken = t.AccessToken;
+            _loginExpiry = DateTime.UtcNow.AddSeconds(t.ExpiresIn - 30);
+            return _loginAccessToken;
+        }
+        catch { return null; }
+    }
 
     static async Task<HttpResponseMessage> PostToken(Dictionary<string, string> form) =>
         await Http.PostAsync(KeycloakTokenUrl, new FormUrlEncodedContent(form));
@@ -83,6 +100,8 @@ public sealed class PolClient(Config config)
     {
         _loginEmail = _activeUser = email;
         _loginPassword = _activePassword = password;
+        _loginAccessToken = tokens.AccessToken;
+        _loginExpiry = DateTime.UtcNow.AddSeconds(tokens.ExpiresIn - 30);
         _refreshToken = null;
         Store(tokens);
         config.PolEmail = email;
@@ -310,10 +329,22 @@ public sealed class PolClient(Config config)
 
     async Task<JsonNode?> GetJson(string path)
     {
-        if (!await Authenticate()) return null;
-        var resp = await Http.SendAsync(Get(path));
-        if (!resp.IsSuccessStatusCode) return null;
-        return JsonNode.Parse(await resp.Content.ReadAsStringAsync());
+        try
+        {
+            if (!await Authenticate()) return null;
+            var resp = await Http.SendAsync(Get(path));
+            if (!resp.IsSuccessStatusCode)
+            {
+                _db.Log("WARNING", $"GET {path.Split('?')[0]} retornou HTTP {(int)resp.StatusCode}");
+                return null;
+            }
+            return JsonNode.Parse(await resp.Content.ReadAsStringAsync());
+        }
+        catch (Exception e)
+        {
+            _db.Log("WARNING", $"GET {path.Split('?')[0]} falhou: {e.Message}");
+            return null;
+        }
     }
 
     static List<JsonObject> ExtractArray(JsonNode? node) =>
@@ -324,10 +355,31 @@ public sealed class PolClient(Config config)
     {
         try
         {
-            var qs = $"size={size}&page=0";
-            if (!string.IsNullOrWhiteSpace(textSearch)) qs += $"&textSearch={Uri.EscapeDataString(textSearch.Trim())}";
-            if (!string.IsNullOrWhiteSpace(lawsuitNumber)) qs += $"&lawsuitNumber.equals={Uri.EscapeDataString(lawsuitNumber.Trim())}";
-            return ExtractArray(await GetJson($"/services/lawoffice/api/matter/matters?{qs}"));
+            async Task<List<JsonObject>> Query(string extra) =>
+                ExtractArray(await GetJson($"/services/lawoffice/api/matter/matters?size={size}&page=0&isToShowArchived=true{extra}"));
+
+            if (!string.IsNullOrWhiteSpace(lawsuitNumber))
+                return await Query($"&lawsuitNumber.equals={Uri.EscapeDataString(lawsuitNumber.Trim())}");
+
+            var q = textSearch?.Trim() ?? "";
+            if (string.IsNullOrEmpty(q)) return await Query("");
+
+            var res = await Query($"&textSearch={Uri.EscapeDataString(q)}");
+            if (res.Count > 0) return res;
+
+            var digits = SpecialMonitor.DigitsOnly(q);
+            if (digits.Length >= 6)
+            {
+                res = await Query($"&lawsuitNumber.contains={Uri.EscapeDataString(q)}");
+                if (res.Count > 0) return res;
+                if (digits != q)
+                {
+                    res = await Query($"&lawsuitNumber.contains={Uri.EscapeDataString(digits)}");
+                    if (res.Count > 0) return res;
+                }
+                res = await Query($"&textSearchOnlyLettersAndNumbers={Uri.EscapeDataString(digits)}");
+            }
+            return res;
         }
         catch (Exception e)
         {
@@ -363,5 +415,97 @@ public sealed class PolClient(Config config)
             return node == null ? null : ExtractArray(node);
         }
         catch { return null; }
+    }
+
+    async Task<(bool Ok, JsonNode? Body, string Error)> SendJson(HttpMethod method, string path, object payload)
+    {
+        try
+        {
+            if (!await Authenticate()) return (false, null, "Sessão do POL expirada.");
+            var req = Get(path);
+            req.Method = method;
+            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            var resp = await Http.SendAsync(req);
+            var raw = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+            {
+                _db.Log("WARNING", $"{method} {path} retornou HTTP {(int)resp.StatusCode}: {raw}");
+                return (false, null, $"HTTP {(int)resp.StatusCode}: {raw}");
+            }
+            JsonNode? parsed = null;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                try { parsed = JsonNode.Parse(raw); } catch { }
+            }
+            return (true, parsed, "");
+        }
+        catch (Exception e)
+        {
+            _db.Log("WARNING", $"{method} {path} falhou: {e.Message}");
+            return (false, null, e.Message);
+        }
+    }
+
+    public async Task<List<JsonObject>> SearchContacts(string textSearch, int size = 20)
+    {
+        try
+        {
+            var q = string.IsNullOrWhiteSpace(textSearch) ? "" : $"&textSearch={Uri.EscapeDataString(textSearch.Trim())}";
+            return ExtractArray(await GetJson($"/services/lawoffice/api/contact/contacts?size={size}&page=0{q}"));
+        }
+        catch { return []; }
+    }
+
+    public async Task<List<JsonObject>> GetMatterTypes() =>
+        ExtractArray(await GetJson("/services/lawoffice/api/matter/matters/type"));
+
+    public async Task<List<JsonObject>> GetMatterStatuses() =>
+        ExtractArray(await GetJson("/services/lawoffice/api/matter/matter-status"));
+
+    public async Task<List<JsonObject>> GetPartyTypes() =>
+        ExtractArray(await GetJson("/services/lawoffice/api/judiciary/party-types"));
+
+    public async Task<(bool Ok, long? IdMatter, string Error)> CreateMatter(
+        string lawsuitNumber, string subject, string? title, long idMatterType, long idMatterStatus,
+        long idContact, string contactName, long idPartyType, string partyTypeName)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["lawsuitNumber"] = lawsuitNumber,
+            ["subject"] = subject,
+            ["title"] = string.IsNullOrWhiteSpace(title) ? subject : title,
+            ["idMatterType"] = idMatterType,
+            ["idMatterStatus"] = idMatterStatus,
+            ["isMonitoring"] = true,
+            ["clients"] = new[]
+            {
+                new Dictionary<string, object>
+                {
+                    ["idContact"] = idContact,
+                    ["idPartyType"] = idPartyType,
+                    ["isPrimary"] = true,
+                    ["name"] = contactName,
+                    ["partyTypeName"] = partyTypeName,
+                }
+            }
+        };
+        var (ok, body, err) = await SendJson(HttpMethod.Post, "/services/lawoffice/api/matter/matters", payload);
+        long? id = body is JsonObject o && o["id"] is JsonValue jv && jv.TryGetValue<long>(out var v) ? v : null;
+        return (ok, id, err);
+    }
+
+    public async Task<(bool Ok, string Error)> AddClientToMatter(
+        long idMatter, long idContact, string contactName, long idPartyType, string partyTypeName)
+    {
+        var payload = new Dictionary<string, object>
+        {
+            ["idContact"] = idContact,
+            ["idPartyType"] = idPartyType,
+            ["isPrimary"] = true,
+            ["name"] = contactName,
+            ["partyTypeName"] = partyTypeName,
+        };
+        var (ok, _, err) = await SendJson(HttpMethod.Post, $"/services/lawoffice/api/matter/matters/{idMatter}/clients", payload);
+        return (ok, err);
     }
 }

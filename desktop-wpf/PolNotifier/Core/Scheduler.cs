@@ -71,6 +71,7 @@ public sealed class Scheduler(Config config, PolClient pol)
 
             if (c.HasItems) await SendReport(c, force);
 
+            await SpecialMonitor.SyncWithWeb(_db, pol, config);
             var specialAlerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
             if (specialAlerts.Count > 0) SpecialAlertsDetected?.Invoke(specialAlerts);
 
@@ -129,11 +130,39 @@ public sealed class Scheduler(Config config, PolClient pol)
         await _syncLock.WaitAsync();
         try
         {
+            await SpecialMonitor.SyncWithWeb(_db, pol, config);
             var tasks = await pol.GetTasks();
             var events = await pol.GetEvents();
             var alerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
             if (alerts.Count > 0) SpecialAlertsDetected?.Invoke(alerts);
             return alerts;
+        }
+        finally { _syncLock.Release(); }
+    }
+
+    public async Task<List<SpecialAlert>> AddAndSyncSpecial(WatchedProcess wp)
+    {
+        await _syncLock.WaitAsync();
+        try
+        {
+            _db.UpsertWatchedProcess(wp);
+            await SpecialMonitor.SyncWithWeb(_db, pol, config);
+            var tasks = await pol.GetTasks();
+            var events = await pol.GetEvents();
+            var alerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
+            if (alerts.Count > 0) SpecialAlertsDetected?.Invoke(alerts);
+            return alerts;
+        }
+        finally { _syncLock.Release(); }
+    }
+
+    public async Task RemoveAndSyncSpecial(string id)
+    {
+        await _syncLock.WaitAsync();
+        try
+        {
+            _db.DeleteWatchedProcess(id);
+            await SpecialMonitor.SyncWithWeb(_db, pol, config);
         }
         finally { _syncLock.Release(); }
     }

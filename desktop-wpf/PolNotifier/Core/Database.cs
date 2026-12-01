@@ -156,9 +156,16 @@ public sealed class Database
                 baseline_done INTEGER DEFAULT 0,
                 last_checked_at TEXT,
                 last_event_summary TEXT,
+                updated_at_ms INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS watched_deleted (
+                id TEXT PRIMARY KEY,
+                deleted_at_ms INTEGER NOT NULL
+            );
             """);
+        try { Exec("ALTER TABLE watched_processes ADD COLUMN updated_at_ms INTEGER DEFAULT 0"); }
+        catch (SqliteException) { }
     }
 
     // --- Configurações ---
@@ -234,21 +241,72 @@ public sealed class Database
             BaselineDone = (r["baseline_done"] is long b && b != 0),
             LastCheckedAt = r["last_checked_at"] as string ?? "",
             LastEventSummary = r["last_event_summary"] as string ?? "",
+            UpdatedAtMs = r["updated_at_ms"] is long u ? u : 0,
         }).ToList();
 
-    public void UpsertWatchedProcess(WatchedProcess p) => Exec("""
-        INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary)
-        VALUES ($id, $im, $ln, $ti, $cp, $co, $ls, $bd, $lc, $le)
+    public void UpsertWatchedProcess(WatchedProcess p)
+    {
+        if (p.UpdatedAtMs == 0) p.UpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Exec("DELETE FROM watched_deleted WHERE id = $id", ("$id", p.Id));
+        Exec("""
+        INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary, updated_at_ms)
+        VALUES ($id, $im, $ln, $ti, $cp, $co, $ls, $bd, $lc, $le, $um)
         ON CONFLICT(id) DO UPDATE SET
             id_matter = excluded.id_matter, lawsuit_number = excluded.lawsuit_number, title = excluded.title,
             client_primary = excluded.client_primary, court = excluded.court, last_status = excluded.last_status,
             baseline_done = excluded.baseline_done, last_checked_at = excluded.last_checked_at,
-            last_event_summary = excluded.last_event_summary
+            last_event_summary = excluded.last_event_summary, updated_at_ms = excluded.updated_at_ms
         """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title),
              ("$cp", p.ClientPrimary), ("$co", p.Court), ("$ls", p.LastStatus),
-             ("$bd", p.BaselineDone ? 1 : 0), ("$lc", p.LastCheckedAt), ("$le", p.LastEventSummary));
+             ("$bd", p.BaselineDone ? 1 : 0), ("$lc", p.LastCheckedAt), ("$le", p.LastEventSummary), ("$um", p.UpdatedAtMs));
+    }
 
-    public void DeleteWatchedProcess(string id) => Exec("DELETE FROM watched_processes WHERE id = $id", ("$id", id));
+    public void DeleteWatchedProcess(string id)
+    {
+        Exec("INSERT INTO watched_deleted (id, deleted_at_ms) VALUES ($id, $ts) ON CONFLICT(id) DO UPDATE SET deleted_at_ms = excluded.deleted_at_ms",
+             ("$id", id), ("$ts", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        Exec("DELETE FROM watched_processes WHERE id = $id", ("$id", id));
+    }
+
+    public Dictionary<string, long> GetWatchedDeleted() =>
+        Query("SELECT id, deleted_at_ms FROM watched_deleted")
+            .ToDictionary(r => (string)r["id"]!, r => r["deleted_at_ms"] is long v ? v : 0L);
+
+    public void ReplaceWatchedFromSync(List<WatchedProcess> procs, Dictionary<string, long> deleted)
+    {
+        var existing = GetWatchedProcesses().ToDictionary(p => p.Id);
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        void Run(string sql, params (string, object?)[] args)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = sql;
+            foreach (var (k, v) in args) cmd.Parameters.AddWithValue(k, v ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+        Run("DELETE FROM watched_processes");
+        foreach (var p in procs)
+        {
+            if (existing.TryGetValue(p.Id, out var prev))
+            {
+                p.BaselineDone = prev.BaselineDone;
+                p.LastCheckedAt = prev.LastCheckedAt;
+                p.LastEventSummary = prev.LastEventSummary;
+            }
+            if (p.UpdatedAtMs == 0) p.UpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Run("""
+                INSERT INTO watched_processes (id, id_matter, lawsuit_number, title, client_primary, court, last_status, baseline_done, last_checked_at, last_event_summary, updated_at_ms)
+                VALUES ($id, $im, $ln, $ti, $cp, $co, $ls, $bd, $lc, $le, $um)
+                """, ("$id", p.Id), ("$im", p.IdMatter), ("$ln", p.LawsuitNumber), ("$ti", p.Title),
+                     ("$cp", p.ClientPrimary), ("$co", p.Court), ("$ls", p.LastStatus),
+                     ("$bd", p.BaselineDone ? 1 : 0), ("$lc", p.LastCheckedAt), ("$le", p.LastEventSummary), ("$um", p.UpdatedAtMs));
+        }
+        Run("DELETE FROM watched_deleted");
+        foreach (var (id, ts) in deleted)
+            Run("INSERT INTO watched_deleted (id, deleted_at_ms) VALUES ($id, $ts)", ("$id", id), ("$ts", ts));
+        tx.Commit();
+    }
 
     public bool WatchedProcessExists(string id) =>
         Query("SELECT 1 FROM watched_processes WHERE id = $id", ("$id", id)).Count > 0;

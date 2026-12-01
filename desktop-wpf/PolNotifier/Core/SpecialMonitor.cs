@@ -1,3 +1,6 @@
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,6 +18,7 @@ public sealed class WatchedProcess
     public bool BaselineDone { get; set; }
     public string LastCheckedAt { get; set; } = "";
     public string LastEventSummary { get; set; } = "";
+    public long UpdatedAtMs { get; set; }
 
     public string DisplayLabel => string.IsNullOrWhiteSpace(LawsuitNumber) ? Title
         : string.IsNullOrWhiteSpace(Title) ? LawsuitNumber : $"{LawsuitNumber} — {Title}";
@@ -86,6 +90,7 @@ public static class SpecialMonitor
             }
 
             // 1. Tentar vincular idMatter se cadastrado só com número CNJ
+            bool metaChanged = false;
             if (p.IdMatter == null && !string.IsNullOrWhiteSpace(p.LawsuitNumber))
             {
                 var found = (await pol.SearchMatters(lawsuitNumber: p.LawsuitNumber, size: 1)).FirstOrDefault();
@@ -97,6 +102,7 @@ public static class SpecialMonitor
                     if (string.IsNullOrWhiteSpace(p.ClientPrimary)) p.ClientPrimary = m.ClientPrimary;
                     if (string.IsNullOrWhiteSpace(p.Court)) p.Court = m.Court;
                     if (string.IsNullOrWhiteSpace(p.LastStatus)) p.LastStatus = m.LastStatus;
+                    metaChanged = true;
                 }
             }
 
@@ -115,7 +121,11 @@ public static class SpecialMonitor
                         var key = $"proc_status_{p.Id}_{p.LastStatus}_{effectiveStatus}_{DateTime.Now:yyyyMMddHHmmss}";
                         HandleItem(key, "Status do Processo", $"Status alterado: {p.LastStatus} → {effectiveStatus}", $"Processo {p.DisplayLabel}");
                     }
-                    if (!string.IsNullOrEmpty(effectiveStatus)) p.LastStatus = effectiveStatus;
+                    if (!string.IsNullOrEmpty(effectiveStatus) && !string.Equals(effectiveStatus, p.LastStatus, StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.LastStatus = effectiveStatus;
+                        metaChanged = true;
+                    }
                 }
 
                 var histories = await pol.GetMatterHistories(idM);
@@ -188,6 +198,7 @@ public static class SpecialMonitor
             }
 
             if (!hadError) p.BaselineDone = true;
+            if (metaChanged) p.UpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             p.LastCheckedAt = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
             if (procAlerts.Count > 0)
             {
@@ -203,4 +214,64 @@ public static class SpecialMonitor
     }
 
     static string Trunc(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    public static async Task SyncWithWeb(Database db, PolClient pol, Config config)
+    {
+        var baseUrl = config.WebSyncUrl;
+        if (string.IsNullOrWhiteSpace(baseUrl)) return;
+        try
+        {
+            var token = await pol.GetLoginAccessToken();
+            if (string.IsNullOrEmpty(token)) return;
+
+            var payload = new
+            {
+                processes = db.GetWatchedProcesses().Select(p => new
+                {
+                    id = p.Id,
+                    id_matter = p.IdMatter,
+                    lawsuit_number = p.LawsuitNumber,
+                    title = p.Title,
+                    client_primary = p.ClientPrimary,
+                    court = p.Court,
+                    last_status = p.LastStatus,
+                    updated_at_ms = p.UpdatedAtMs,
+                }).ToList(),
+                deleted = db.GetWatchedDeleted(),
+            };
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/watched-processes/sync");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await PolClient.Http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+            {
+                db.Log("WARNING", $"Sync Web (processos): HTTP {(int)resp.StatusCode}");
+                return;
+            }
+            var root = JsonNode.Parse(await resp.Content.ReadAsStringAsync()) as JsonObject;
+            if (root?["processes"] is not JsonArray procsArr || root["deleted"] is not JsonObject delObj) return;
+
+            var merged = procsArr.OfType<JsonObject>().Select(o => new WatchedProcess
+            {
+                Id = Str(o["id"]),
+                IdMatter = LongVal(o["id_matter"]),
+                LawsuitNumber = Str(o["lawsuit_number"]),
+                Title = Str(o["title"]),
+                ClientPrimary = Str(o["client_primary"]),
+                Court = Str(o["court"]),
+                LastStatus = Str(o["last_status"]),
+                UpdatedAtMs = LongVal(o["updated_at_ms"]) ?? 0,
+            }).Where(p => !string.IsNullOrEmpty(p.Id)).ToList();
+
+            var del = new Dictionary<string, long>();
+            foreach (var kv in delObj)
+                if (LongVal(kv.Value) is long ts) del[kv.Key] = ts;
+            db.ReplaceWatchedFromSync(merged, del);
+        }
+        catch (Exception e)
+        {
+            db.Log("WARNING", $"Sync Web (processos) falhou: {e.Message}");
+        }
+    }
 }

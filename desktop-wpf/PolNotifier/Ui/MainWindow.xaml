@@ -173,9 +173,15 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBox x:Name="TxtManualCnj" Margin="0,0,8,0" ToolTip="Número CNJ (ex: 0001234-56.2024.8.00.0001)"/>
-                                            <TextBox x:Name="TxtManualTitle" Grid.Column="1" Margin="0,0,8,0" ToolTip="Título / Partes / Observação"/>
-                                            <Button Grid.Column="2" Content="+ Adicionar" Style="{StaticResource FlatButton}" Background="#15803d" Click="OnAddManualProcess"/>
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock Text="Número CNJ:" Style="{StaticResource FieldLabel}"/>
+                                                <TextBox x:Name="TxtManualCnj" ToolTip="Ex: 0001234-56.2024.8.00.0001"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                                <TextBlock Text="Título / Partes / Observação:" Style="{StaticResource FieldLabel}"/>
+                                                <TextBox x:Name="TxtManualTitle" ToolTip="Ex: Fulano x Beltrano — Ação de Cobrança"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="+ Adicionar" Style="{StaticResource FlatButton}" Background="#15803d" VerticalAlignment="Bottom" Click="OnAddManualProcess"/>
                                         </Grid>
                                     </StackPanel>
                                 </Border>

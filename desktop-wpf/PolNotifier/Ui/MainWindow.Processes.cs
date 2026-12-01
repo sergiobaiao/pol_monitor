@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -39,7 +40,11 @@ public partial class MainWindow
                 Content = "Remover", Style = (Style)FindResource("FlatButton"),
                 Background = Theme.Brush("#7f1d1d"), Padding = new Thickness(10, 5, 10, 5), FontSize = 11
             };
-            rm.Click += (_, _) => { _db.DeleteWatchedProcess(p.Id); RefreshProcesses(); };
+            rm.Click += async (_, _) =>
+            {
+                await _scheduler.RemoveAndSyncSpecial(p.Id);
+                RefreshProcesses();
+            };
             btns.Children.Add(rm);
             dp.Children.Add(btns);
 
@@ -81,16 +86,50 @@ public partial class MainWindow
         try
         {
             var matters = await _pol.SearchMatters(textSearch: string.IsNullOrEmpty(q) ? null : q, size: 20);
+            var candidates = matters.Select(SpecialMonitor.FromMatter).ToList();
+
+            // Fallback: se o endpoint de processos não achou (ex: tarefa avulsa sem processo vinculado), busca nas tarefas/agenda em cache
+            if (candidates.Count == 0 && !string.IsNullOrEmpty(q))
+            {
+                var qDigits = SpecialMonitor.DigitsOnly(q);
+                var seenIds = new HashSet<string>();
+                foreach (var (type, rawJson) in _db.GetCachedItems())
+                {
+                    if (JsonNode.Parse(rawJson) is not JsonObject obj) continue;
+                    var title = (string?)obj["name"] ?? (string?)obj["title"] ?? "";
+                    var desc = (string?)obj["description"] ?? "";
+                    var hay = $"{title} {desc}";
+                    var match = hay.Contains(q, StringComparison.OrdinalIgnoreCase)
+                                || (qDigits.Length >= 6 && SpecialMonitor.DigitsOnly(hay).Contains(qDigits, StringComparison.Ordinal));
+                    if (!match) continue;
+
+                    var cnjMatch = Regex.Match(hay, @"\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}");
+                    var cnj = cnjMatch.Success ? cnjMatch.Value : (qDigits.Length >= 10 ? q : "");
+                    var norm = SpecialMonitor.DigitsOnly(cnj);
+                    var id = !string.IsNullOrEmpty(norm)
+                        ? $"manual_{norm}"
+                        : $"manual_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(title.ToLowerInvariant())))[..12]}";
+                    if (!seenIds.Add(id)) continue;
+
+                    candidates.Add(new WatchedProcess
+                    {
+                        Id = id,
+                        LawsuitNumber = cnj,
+                        Title = string.IsNullOrWhiteSpace(title) ? cnj : title.Trim(),
+                        LastStatus = type == "TASK" ? "Encontrado em Tarefas" : "Encontrado na Agenda",
+                    });
+                }
+            }
+
             MatterSearchResults.Children.Clear();
-            if (matters.Count == 0)
+            if (candidates.Count == 0)
             {
                 MatterSearchResults.Children.Add(new TextBlock { Text = "Nenhum processo encontrado.", Foreground = Theme.Brush("#71717a"), FontSize = 12 });
                 return;
             }
             var existing = _db.GetWatchedProcesses().Select(w => w.Id).ToHashSet();
-            foreach (var m in matters)
+            foreach (var wp in candidates)
             {
-                var wp = SpecialMonitor.FromMatter(m);
                 var dp = new DockPanel();
                 var add = new Button
                 {
@@ -103,12 +142,12 @@ public partial class MainWindow
                 DockPanel.SetDock(add, Dock.Right);
                 add.Click += async (_, _) =>
                 {
-                    _db.UpsertWatchedProcess(wp);
+                    var dlg = new LinkProcessWindow(_pol, wp) { Owner = this };
+                    if (dlg.ShowDialog() != true) return;
                     add.Content = "✓ Monitorado";
                     add.IsEnabled = false;
                     add.Background = Theme.Brush("#27272a");
-                    RefreshProcesses();
-                    await _scheduler.CheckSpecialNow();
+                    await _scheduler.AddAndSyncSpecial(dlg.Result);
                     RefreshProcesses();
                 };
                 dp.Children.Add(add);
@@ -135,25 +174,13 @@ public partial class MainWindow
     {
         var cnj = TxtManualCnj.Text.Trim();
         var title = TxtManualTitle.Text.Trim();
-        if (string.IsNullOrEmpty(cnj) && string.IsNullOrEmpty(title))
-        {
-            Alert.Show(this, "Atenção", "Informe o número CNJ ou um título para o processo.", isError: true);
-            return;
-        }
-        var norm = SpecialMonitor.DigitsOnly(cnj);
-        var id = !string.IsNullOrEmpty(norm)
-            ? $"manual_{norm}"
-            : $"manual_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(title.ToLowerInvariant())))[..12]}";
-        _db.UpsertWatchedProcess(new WatchedProcess
-        {
-            Id = id,
-            LawsuitNumber = cnj,
-            Title = string.IsNullOrEmpty(title) ? cnj : title,
-        });
+        var draft = new WatchedProcess { LawsuitNumber = cnj, Title = string.IsNullOrEmpty(title) ? cnj : title };
+        var dlg = new LinkProcessWindow(_pol, draft) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+
+        await _scheduler.AddAndSyncSpecial(dlg.Result);
         TxtManualCnj.Text = "";
         TxtManualTitle.Text = "";
-        RefreshProcesses();
-        await _scheduler.CheckSpecialNow();
         RefreshProcesses();
     }
 

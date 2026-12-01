@@ -1,0 +1,61 @@
+<Window x:Class="PolNotifier.Ui.LinkProcessWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Vincular Processo e Partes" Width="560" SizeToContent="Height" MaxHeight="680"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{StaticResource Bg0}" Icon="/app.ico">
+    <StackPanel Margin="20">
+        <TextBlock Text="⚖️ Configurar Acompanhamento &amp; Vínculo no POL" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Fg}" Margin="0,0,0,12"/>
+
+        <TextBlock Text="Número CNJ:" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="TxtCnj" Margin="0,2,0,8"/>
+
+        <TextBlock Text="Título / Assunto / Observação:" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="TxtTitle" Margin="0,2,0,12"/>
+
+        <Border Background="{StaticResource Bg1}" BorderBrush="#27272a" BorderThickness="1" CornerRadius="8" Padding="12">
+            <StackPanel>
+                <TextBlock Text="👤 Vincular ao cadastro do cliente / parte no POL ADV (opcional)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Fg}" Margin="0,0,0,4"/>
+                <TextBlock Text="Se um cliente for selecionado, o processo será adicionado ao cadastro dele no POL ADV." FontSize="11" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                <DockPanel Margin="0,0,0,6">
+                    <Button x:Name="BtnSearchContact" DockPanel.Dock="Right" Content="🔎 Buscar" Style="{StaticResource AccentButton}" Padding="12,5" Margin="8,0,0,0" Click="OnSearchContacts"/>
+                    <TextBox x:Name="TxtContactSearch" KeyDown="OnContactKeyDown" ToolTip="Digite o nome do cliente/parte e pressione Enter"/>
+                </DockPanel>
+
+                <ListBox x:Name="LstContacts" MaxHeight="130" Background="#121215" BorderBrush="#27272a" Foreground="{StaticResource Fg}"
+                         DisplayMemberPath="Label" SelectionChanged="OnContactSelected" Margin="0,0,0,8" Visibility="Collapsed"/>
+
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="BtnClearContact" DockPanel.Dock="Right" Content="Limpar" Style="{StaticResource FlatButton}" Background="#27272a" Padding="8,3" FontSize="11" Visibility="Collapsed" Click="OnClearContact"/>
+                    <TextBlock x:Name="LblSelectedContact" Text="Nenhum cliente selecionado (monitoramento apenas local)" FontSize="11" Foreground="#a1a1aa" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </DockPanel>
+
+                <Grid x:Name="PanelLinkMeta" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,6,0">
+                        <TextBlock Text="Relação com o processo:" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="CmbPartyType" DisplayMemberPath="Name" Background="#202024" Foreground="#fafafa"/>
+                    </StackPanel>
+                    <StackPanel x:Name="PanelMatterType" Grid.Column="1" Margin="3,0,3,0">
+                        <TextBlock Text="Tipo do processo:" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="CmbMatterType" DisplayMemberPath="Name" Background="#202024" Foreground="#fafafa"/>
+                    </StackPanel>
+                    <StackPanel x:Name="PanelMatterStatus" Grid.Column="2" Margin="6,0,0,0">
+                        <TextBlock Text="Situação:" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="CmbMatterStatus" DisplayMemberPath="Name" Background="#202024" Foreground="#fafafa"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Cancelar" Style="{StaticResource FlatButton}" Background="#27272a" Margin="0,0,8,0" Click="OnCancel"/>
+            <Button x:Name="BtnSave" Content="💾 Salvar e Monitorar" Style="{StaticResource AccentButton}" Click="OnSave"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -86,5 +86,13 @@ public sealed class Config(Database db)
     public List<string> OpenWaRecipients => Split(Str("openwa_recipients", ""));
     public string OpenWaRecipientsRaw { set => Db.SetSetting("openwa_recipients", value.Trim()); }
 
+    public string WebSyncUrl
+    {
+        get => Environment.GetEnvironmentVariable("POL_WEB_URL") is { Length: > 0 } env
+            ? env.Trim().TrimEnd('/')
+            : Str("web_sync_url", "https://pol-adv-web.victorlimapge.workers.dev");
+        set => Db.SetSetting("web_sync_url", value.Trim().TrimEnd('/'));
+    }
+
     public static List<string> SplitList(string raw) => Split(raw);
 }
