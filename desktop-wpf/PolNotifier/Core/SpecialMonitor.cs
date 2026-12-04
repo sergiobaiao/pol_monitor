@@ -89,7 +89,7 @@ public static class SpecialMonitor
             {
                 if (db.IsAlreadyNotified(key, Channel, Section, DedupDate)) return;
                 db.RecordNotification(key, Channel, Section, p.DisplayLabel, DedupDate, "SUCCESS", summary);
-                if (p.BaselineDone)
+                if (p.BaselineDone && !procAlerts.Any(a => a.Category == category && a.Summary == summary && a.Detail == detail))
                     procAlerts.Add(new SpecialAlert(p.Id, p.DisplayLabel, category, summary, detail));
             }
 
@@ -164,7 +164,10 @@ public static class SpecialMonitor
                         var pub = Formatter.ParseDateTime(s["publicationDate"] ?? s["availabilityDate"])?.ToString("dd/MM/yyyy") ?? "";
                         var dl = Formatter.ParseDateTime(s["deadlineStart"])?.ToString("dd/MM/yyyy") ?? "";
                         var info = $"Publicação {pub}" + (string.IsNullOrEmpty(dl) ? "" : $" • Prazo {dl}");
-                        HandleItem($"proc_subp_{p.Id}_{sid}", "Intimação / Publicação", info, $"Nova intimação para {p.LawsuitNumber} ({info})");
+                        var subpKey = (!string.IsNullOrEmpty(pub) || !string.IsNullOrEmpty(dl))
+                            ? $"proc_subp_{p.Id}_{pub}_{dl}"
+                            : $"proc_subp_{p.Id}_{sid}";
+                        HandleItem(subpKey, "Intimação / Publicação", info, $"Nova intimação para {p.LawsuitNumber} ({info})");
                     }
                 }
             }

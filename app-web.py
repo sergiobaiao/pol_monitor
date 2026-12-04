@@ -2917,7 +2917,7 @@ async def check_special_processes(tasks: List[Dict[str, Any]], events: List[Dict
                 return
             seen.add(key)
             seen_list.append(key)
-            if p.get("baseline_done"):
+            if p.get("baseline_done") and not any(a["category"] == category and a["summary"] == summary and a["detail"] == detail for a in proc_alerts):
                 proc_alerts.append({"process_id": p["id"], "process_label": label, "category": category, "summary": summary, "detail": detail})
 
         if not p.get("id_matter") and p.get("lawsuit_number"):
@@ -2974,8 +2974,11 @@ async def check_special_processes(tasks: List[Dict[str, Any]], events: List[Dict
                         continue
                     pub = parse_date(s.get("publicationDate") or s.get("availabilityDate"))
                     dl = parse_date(s.get("deadlineStart"))
-                    info = f"Publicação {pub.strftime('%d/%m/%Y') if pub else ''}" + (f" • Prazo {dl.strftime('%d/%m/%Y')}" if dl else "")
-                    handle_item(f"proc_subp_{p['id']}_{sid}", "Intimação / Publicação", info, f"Nova intimação para {cnj} ({info})")
+                    pub_str = pub.strftime('%d/%m/%Y') if pub else ''
+                    dl_str = dl.strftime('%d/%m/%Y') if dl else ''
+                    info = f"Publicação {pub_str}" + (f" • Prazo {dl_str}" if dl_str else "")
+                    subp_key = f"proc_subp_{p['id']}_{pub_str}_{dl_str}" if (pub_str or dl_str) else f"proc_subp_{p['id']}_{sid}"
+                    handle_item(subp_key, "Intimação / Publicação", info, f"Nova intimação para {cnj} ({info})")
 
         cnj_norm = _digits(cnj)
         title_q = (p.get("title") or "").lower()
