@@ -14,7 +14,7 @@ public sealed record Tokens(string AccessToken, string? RefreshToken, int Expire
 /// <summary>Cliente do POL ADV (Keycloak + gateway), como app/pol_client.py.</summary>
 public sealed class PolClient(Config config)
 {
-    const string KeycloakTokenUrl = "https://keycloak.pol.adv.br/auth/realms/pol-prod/protocol/openid-connect/token";
+    const string KeycloakTokenUrl = "https://keycloak.pol.adv.br/realms/pol-prod/protocol/openid-connect/token";
     const string GatewayUrl = "https://office-api.pol.adv.br";
 
     public static readonly HttpClient Http = CreateHttp();

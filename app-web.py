@@ -43,8 +43,8 @@ MONITOR_TICK = 300
 # =============================================================================
 # CONSTANTES E CONFIGURAÇÃO DEFAULT
 # =============================================================================
-KEYCLOAK_TOKEN_URL = "https://keycloak.pol.adv.br/auth/realms/pol-prod/protocol/openid-connect/token"
-KEYCLOAK_USERINFO_URL = "https://keycloak.pol.adv.br/auth/realms/pol-prod/protocol/openid-connect/userinfo"
+KEYCLOAK_TOKEN_URL = "https://keycloak.pol.adv.br/realms/pol-prod/protocol/openid-connect/token"
+KEYCLOAK_USERINFO_URL = "https://keycloak.pol.adv.br/realms/pol-prod/protocol/openid-connect/userinfo"
 GATEWAY_URL = "https://office-api.pol.adv.br"
 
 # Configuração inicial de cada usuário (o Office ID é detectado no primeiro login)

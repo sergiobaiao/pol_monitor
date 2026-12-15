@@ -32,7 +32,7 @@ O projeto é composto por:
 
 - **Portal Web:** `https://office.pol.adv.br/`
 - **API Gateway:** `https://office-api.pol.adv.br`
-- **Servidor Keycloak (OAuth2 Direct Grant):** `https://keycloak.pol.adv.br/auth/realms/pol-prod`
+- **Servidor Keycloak (OAuth2 Direct Grant):** `https://keycloak.pol.adv.br/realms/pol-prod`
   - Token Endpoint: `/protocol/openid-connect/token`
   - Client ID: `web_app` (Direct Grant: `grant_type=password`, `username`, `password`)
   - Auto-refresh de tokens via `refresh_token` em [`desktop-wpf/PolNotifier/Core/PolClient.cs`](desktop-wpf/PolNotifier/Core/PolClient.cs) (legado: `app/pol_client.py`).
