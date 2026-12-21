@@ -79,10 +79,22 @@ public sealed class Notifiers(Config config)
         if (token == "") return Task.FromResult((false, "Token do Telegram Bot não configurado."));
         if (chats.Count == 0) return Task.FromResult((false, "Nenhum Chat ID do Telegram configurado."));
         var url = $"https://api.telegram.org/bot{token}/sendMessage";
-        return SendEach(chats, chat => Http.PostAsJsonAsync(url, new Dictionary<string, object>
+        return SendEach(chats, async chat =>
+        {
+            var resp = await Http.PostAsJsonAsync(url, new Dictionary<string, object>
             {
                 ["chat_id"] = chat, ["text"] = text, ["parse_mode"] = "Markdown", ["disable_web_page_preview"] = true,
-            }), "Telegram", "Chat ", "Mensagem enviada com sucesso para {0} chat(s)!",
+            });
+            if ((int)resp.StatusCode == 400 && (await resp.Content.ReadAsStringAsync()).Contains("can't parse entities", StringComparison.OrdinalIgnoreCase))
+            {
+                // Fallback em texto puro se algum caractere quebrar o Markdown legado do Telegram
+                resp = await Http.PostAsJsonAsync(url, new Dictionary<string, object>
+                {
+                    ["chat_id"] = chat, ["text"] = text, ["disable_web_page_preview"] = true,
+                });
+            }
+            return resp;
+        }, "Telegram", "Chat ", "Mensagem enviada com sucesso para {0} chat(s)!",
             "Enviado para {0} chat(s), com falhas em: {1}");
     }
 

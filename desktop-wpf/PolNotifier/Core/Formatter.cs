@@ -291,9 +291,22 @@ public static class Formatter
         return string.Join("\n", sb);
     }
 
+    static string EscapeTgMarkdown(string? s) =>
+        string.IsNullOrEmpty(s) ? "" : string.Concat(s.Select(ch => ch is '_' or '*' or '[' or '`' ? $"\\{ch}" : ch.ToString()));
+
     public static string ToTelegramMarkdown(ClassifiedItems c) => Lines(c, h => $"*{h}*",
-        it => $"{UrgencyEmoji(it)} `{it.DeadlineStr}` — {(it.IsTask ? "" : "*[Agenda]* ")}{it.Title}", "⏳ ATRASADAS / PENDENTES:", "tarefas atrasadas",
+        it => $"{UrgencyEmoji(it)} `{it.DeadlineStr}` — {(it.IsTask ? "" : "*[Agenda]* ")}{EscapeTgMarkdown(it.Title)}", "⏳ ATRASADAS / PENDENTES:", "tarefas atrasadas",
         "🔗 [Acessar POL ADV](https://office.pol.adv.br)", "⚖️ *POL ADV — Resumo de Prazos*");
+
+    public static string ToSpecialTelegramMarkdown(List<SpecialAlert> alerts)
+    {
+        var sb = new List<string> { $"⚖️ *POL ADV — Acompanhamento Especial ({alerts.Count})*\n" };
+        foreach (var a in alerts.Take(10))
+            sb.Add($"🔔 *{EscapeTgMarkdown(a.Category)}*\n{EscapeTgMarkdown(a.ProcessLabel)}\n{EscapeTgMarkdown(a.Detail)}\n");
+        if (alerts.Count > 10) sb.Add($"_...e mais {alerts.Count - 10} novidade(s)_");
+        sb.Add("🔗 [Acessar POL ADV](https://office.pol.adv.br)");
+        return string.Join("\n", sb);
+    }
 
     public static string ToOpenWaText(ClassifiedItems c) => Lines(c, h => $"*{h}*",
         it => $"{UrgencyEmoji(it)} *{it.DeadlineStr}* — {(it.IsTask ? "" : "*[Agenda]* ")}{it.Title}", "⏳ TAREFAS ATRASADAS / PENDENTES:", "tarefas",

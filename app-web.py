@@ -673,6 +673,7 @@ async def send_telegram(text: str) -> Tuple[bool, str]:
         return False, "Telegram: Token ou Chat IDs não configurados."
 
     success = 0
+    errors: List[str] = []
     for cid in chats:
         payload = json.dumps({
             "chat_id": cid,
@@ -686,13 +687,36 @@ async def send_telegram(text: str) -> Tuple[bool, str]:
             headers={"Content-Type": "application/json"},
             data=payload
         )
+        err_txt = body.decode("utf-8", errors="ignore")
+        if st == 400 and "can't parse entities" in err_txt.lower():
+            # Fallback em texto puro se algum caractere quebrar o Markdown legado do Telegram
+            payload = json.dumps({
+                "chat_id": cid,
+                "text": text,
+                "disable_web_page_preview": True
+            }).encode("utf-8")
+            st, _, body = await http_request(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                data=payload
+            )
+            err_txt = body.decode("utf-8", errors="ignore")
         if st == 200:
             success += 1
+        else:
+            msg_err = f"Chat {cid}: HTTP {st} - {err_txt[:200]}"
+            if "chat not found" in err_txt.lower():
+                msg_err += " (envie /start ao bot; confira o ID)"
+            log("WARNING", f"Telegram: {msg_err}")
+            errors.append(msg_err)
 
     if success > 0:
         log("INFO", f"Telegram: Mensagem enviada para {success} chat(s).")
+        if errors:
+            return True, f"Enviado para {success} chat(s), com falhas em: {'; '.join(errors)}"
         return True, f"Enviado para {success} chat(s) no Telegram!"
-    return False, "Falha no envio via Telegram."
+    return False, f"Falha no envio via Telegram: {'; '.join(errors)}"
 
 async def send_openwa(text: str) -> Tuple[bool, str]:
     cfg = user_cfg()
@@ -2383,7 +2407,7 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
         events = await pol_get_events()
         special_alerts = await check_special_processes(tasks, events)
         if special_alerts:
-            await send_special_email(special_alerts)
+            await send_special_alerts(special_alerts)
         if user_watched():
             save_store()
         classified = classify_items(tasks, events)
@@ -2654,11 +2678,14 @@ async def handle_route(path: str, method: str, body_bytes: bytes, cookie_header:
     if path == "/api/watched-processes/check" and method == "POST":
         alerts = await check_special_processes(await pol_get_tasks(), await pol_get_events())
         email_res = None
+        tg_res = None
         if alerts:
-            ok, msg = await send_special_email(alerts)
+            (ok, msg), tg = await send_special_alerts(alerts)
             email_res = {"success": ok, "message": msg}
+            if tg is not None:
+                tg_res = {"success": tg[0], "message": tg[1]}
         save_store()
-        return json_response(200, {"alerts": alerts, "processes": user_watched(), "email_result": email_res})
+        return json_response(200, {"alerts": alerts, "processes": user_watched(), "email_result": email_res, "telegram_result": tg_res})
 
     if path == "/api/watched-processes/test-email" and method == "POST":
         ok, msg = await send_special_email([{
@@ -2856,10 +2883,22 @@ def _message_lines(c: Dict[str, Any], line, overdue_title: str, more_text: str, 
 def _agenda_tag(it: Dict[str, Any]) -> str:
     return "" if it["type"] == "Tarefa" else "*[Agenda]* "
 
+def escape_tg_md(s: Any) -> str:
+    return re.sub(r'([_*\[`])', r'\\\1', str(s or ""))
+
 def format_telegram(c: Dict[str, Any]) -> str:
-    return _message_lines(c, lambda i: f"{urgency_emoji(i.get('days'))} `{i['deadline_str']}` — {_agenda_tag(i)}{i['title']}",
+    return _message_lines(c, lambda i: f"{urgency_emoji(i.get('days'))} `{i['deadline_str']}` — {_agenda_tag(i)}{escape_tg_md(i['title'])}",
                           "⏳ ATRASADAS / PENDENTES:", "tarefas atrasadas", "🔗 [Acessar POL ADV](https://office.pol.adv.br)",
                           "⚖️ *POL ADV — Resumo de Prazos*")
+
+def format_special_telegram(alerts: List[Dict[str, Any]]) -> str:
+    out = [f"⚖️ *POL ADV — Acompanhamento Especial ({len(alerts)})*\n"]
+    for a in alerts[:10]:
+        out.append(f"🔔 *{escape_tg_md(a['category'])}*\n{escape_tg_md(a['process_label'])}\n{escape_tg_md(a['detail'])}\n")
+    if len(alerts) > 10:
+        out.append(f"_...e mais {len(alerts) - 10} novidade(s)_")
+    out.append("🔗 [Acessar POL ADV](https://office.pol.adv.br)")
+    return "\n".join(out)
 
 def format_openwa(c: Dict[str, Any]) -> str:
     return _message_lines(c, lambda i: f"{urgency_emoji(i.get('days'))} *{i['deadline_str']}* — {_agenda_tag(i)}{i['title']}",
@@ -3050,6 +3089,11 @@ async def send_special_email(alerts: List[Dict[str, Any]]) -> Tuple[bool, str]:
     plain = "\n".join(f"[{a['category']}] {a['process_label']}: {a['detail']}" for a in alerts)
     return await send_email(subject, special_email_html(alerts, user_first_name()), plain)
 
+async def send_special_alerts(alerts: List[Dict[str, Any]]) -> Tuple[Tuple[bool, str], Optional[Tuple[bool, str]]]:
+    email_res = await send_special_email(alerts)
+    tg_res = await send_telegram(format_special_telegram(alerts)) if user_cfg().get("telegram_enabled") else None
+    return email_res, tg_res
+
 async def send_report(classified: Dict[str, Any]) -> List[Tuple[str, bool, str]]:
     """Envia o resumo para todos os canais configurados do usuário em CTX (mesmas mensagens do desktop).
     Devolve (canal, ok, mensagem)."""
@@ -3086,7 +3130,7 @@ async def run_cron() -> bool:
         events = await pol_get_events()
         special_alerts = await check_special_processes(tasks, events)
         if special_alerts:
-            await send_special_email(special_alerts)
+            await send_special_alerts(special_alerts)
         if user_watched():
             save_store()
         classified = classify_items(tasks, events)

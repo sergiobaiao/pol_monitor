@@ -73,7 +73,7 @@ public sealed class Scheduler(Config config, PolClient pol)
 
             await SpecialMonitor.SyncWithWeb(_db, pol, config);
             var specialAlerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
-            if (specialAlerts.Count > 0) SpecialAlertsDetected?.Invoke(specialAlerts);
+            await EmitSpecialAlerts(specialAlerts);
 
             StatusChanged?.Invoke($"Atualizado em {LastSync:HH:mm:ss}");
             SyncCompleted?.Invoke(c);
@@ -124,6 +124,14 @@ public sealed class Scheduler(Config config, PolClient pol)
         return await SendReport(c, force: true);
     }
 
+    async Task EmitSpecialAlerts(List<SpecialAlert> alerts)
+    {
+        if (alerts.Count == 0) return;
+        SpecialAlertsDetected?.Invoke(alerts);
+        if (config.TelegramEnabled)
+            await _notifiers.SendTelegram(Formatter.ToSpecialTelegramMarkdown(alerts));
+    }
+
     /// <summary>Verifica imediatamente os processos em acompanhamento especial.</summary>
     public async Task<List<SpecialAlert>> CheckSpecialNow()
     {
@@ -134,7 +142,7 @@ public sealed class Scheduler(Config config, PolClient pol)
             var tasks = await pol.GetTasks();
             var events = await pol.GetEvents();
             var alerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
-            if (alerts.Count > 0) SpecialAlertsDetected?.Invoke(alerts);
+            await EmitSpecialAlerts(alerts);
             return alerts;
         }
         finally { _syncLock.Release(); }
@@ -150,7 +158,7 @@ public sealed class Scheduler(Config config, PolClient pol)
             var tasks = await pol.GetTasks();
             var events = await pol.GetEvents();
             var alerts = await SpecialMonitor.CheckAll(_db, pol, tasks, events);
-            if (alerts.Count > 0) SpecialAlertsDetected?.Invoke(alerts);
+            await EmitSpecialAlerts(alerts);
             return alerts;
         }
         finally { _syncLock.Release(); }
