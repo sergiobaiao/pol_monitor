@@ -3125,7 +3125,27 @@ async def run_cron() -> bool:
         CTX["sub"], CTX["auth"] = sub, {"sub": sub, "refresh_token": user["refresh_token"], "expiry": 0}
         activate_api_auth()
         if not await pol_authenticate():
+            if user.get("auth_failed_date") != today:
+                cfg = user["config"]
+                is_api = bool(CTX.get("data_auth"))
+                who = f"da conta da API ({escape_tg_md((user.get('api') or {}).get('user', ''))})" if is_api else "do POL ADV"
+                where = "em *Configurações → Conta da API* para informar a senha novamente" if is_api else "no painel web para entrar novamente (marcando *Lembrar*)"
+                msg = (f"⚠️ *POL ADV — Sessão expirada*\n\n"
+                       f"Não foi possível renovar a sessão {who} no monitor automático.\n"
+                       f"Acesse {where}.")
+                plain = msg.replace("*", "").replace("\\", "")
+                sent = False
+                if cfg.get("telegram_enabled"):
+                    ok, _ = await send_telegram(msg)
+                    sent = sent or ok
+                if cfg.get("email_enabled"):
+                    ok, _ = await send_email("[POL ADV] Sessão expirada — faça login novamente",
+                                             f"<p>{html.escape(plain).replace(chr(10), '<br>')}</p>", plain)
+                    sent = sent or ok
+                if sent:
+                    user["auth_failed_date"] = today
             continue
+        user.pop("auth_failed_date", None)
         tasks = await pol_get_tasks()
         events = await pol_get_events()
         special_alerts = await check_special_processes(tasks, events)
